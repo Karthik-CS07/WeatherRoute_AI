@@ -1,6 +1,7 @@
 """Open-Meteo Forecast API client with validation and Django caching."""
 
 import math
+from datetime import datetime, timezone
 
 import requests
 from django.conf import settings
@@ -172,6 +173,14 @@ def fetch_hourly_forecast(latitude, longitude, use_cache=True):
         )
 
     validated = _validate_forecast_payload(payload)
+    if 'weatherroute_meta' not in validated:
+        validated = {
+            **validated,
+            'weatherroute_meta': {
+                'data_source': 'Open-Meteo Forecast API',
+                'fetched_at': datetime.now(timezone.utc).isoformat(),
+            },
+        }
 
     if use_cache and cache_ttl > 0:
         cache.set(cache_key, validated, timeout=cache_ttl)

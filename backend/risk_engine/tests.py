@@ -6,6 +6,7 @@ from rest_framework.test import APIClient
 
 from risk_engine.configuration import classify_risk_score
 from risk_engine.exceptions import InvalidLoadProfileError, InvalidWeatherInputError
+from risk_engine.services.hotspot_service import identify_route_hotspots
 from risk_engine.services.load_adjustment import resolve_load_profile
 from risk_engine.services.risk_calculator import assess_checkpoint_risk, assess_route_risk
 from risk_engine.services.visibility_risk import evaluate_visibility_risk
@@ -308,3 +309,119 @@ class RouteSummaryAndApiTests(TestCase):
         self.assertEqual(data['checkpoint_id'], 'checkpoint_7')
         self.assertEqual(data['risk_assessment']['load_profile'], 'HIGH_PROFILE_CARGO')
         self.assertIsNotNone(data['risk_assessment']['overall_risk_score'])
+
+
+class RiskHotspotIntelligenceTests(TestCase):
+    """Phase 11 tests for risk hotspot detection, grouping, ordering, and API."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.hotspots_url = '/api/risk/hotspots/'
+
+    def _cp(self, idx, dist, lat, lon, risk_level, score, weather=None):
+        return {
+            'checkpoint_id': f'checkpoint_{idx}',
+            'checkpoint_order': idx,
+            'latitude': lat,
+            'longitude': lon,
+            'distance_from_origin_miles': dist,
+            'estimated_arrival_time': '2026-12-17T09:00:00-06:00',
+            'weather': weather if weather is not None else _complete_weather(),
+            'risk_assessment': {
+                'overall_risk_score': score,
+                'risk_level': risk_level,
+                'data_status': 'UNAVAILABLE' if risk_level == 'UNKNOWN' else 'COMPLETE',
+                'factors': {
+                    'wind': {
+                        'available': risk_level != 'UNKNOWN',
+                        'score': score,
+                        'risk_level': risk_level,
+                        'explanation': 'Wind driver.',
+                    }
+                },
+            },
+        }
+
+    def test_single_severe_checkpoint_preserved_as_hotspot(self):
+        cps = [
+            self._cp(1, 0.0, 32.77, -96.79, 'LOW', 10),
+            self._cp(2, 25.0, 32.30, -96.50, 'SEVERE', 88, _complete_weather(wind_speed_kmh=78.0, wind_gusts_kmh=105.0)),
+            self._cp(3, 50.0, 31.80, -96.20, 'LOW', 12),
+        ]
+        res = identify_route_hotspots(route_id='route_1', checkpoints=cps)
+        self.assertEqual(res['hotspot_summary']['total_hotspots'], 1)
+        self.assertEqual(res['hotspot_summary']['severe_hotspot_count'], 1)
+        hs = res['hotspots'][0]
+        self.assertEqual(hs['severity'], 'SEVERE')
+        self.assertEqual(hs['checkpoint_ids'], ['checkpoint_2'])
+        self.assertFalse(hs['affected_distance_supported'])
+        self.assertIsNone(hs['affected_distance_miles'])
+        self.assertEqual(hs['weather_metrics']['max_wind_gusts_kmh'], 105.0)
+
+    def test_nearby_high_and_severe_checkpoints_group_into_one_hotspot(self):
+        cps = [
+            self._cp(1, 0.0, 32.77, -96.79, 'LOW', 10),
+            self._cp(2, 25.0, 32.30, -96.50, 'HIGH', 62),
+            self._cp(3, 50.0, 31.80, -96.20, 'SEVERE', 82),
+            self._cp(4, 75.0, 31.40, -96.00, 'HIGH', 58),
+            self._cp(5, 100.0, 31.00, -95.80, 'MODERATE', 35),
+        ]
+        res = identify_route_hotspots(route_id='route_1', checkpoints=cps)
+        self.assertEqual(res['hotspot_summary']['total_hotspots'], 1)
+        hs = res['hotspots'][0]
+        self.assertEqual(hs['severity'], 'SEVERE')
+        self.assertEqual(hs['peak_risk_score'], 82)
+        self.assertEqual(hs['checkpoint_ids'], ['checkpoint_2', 'checkpoint_3', 'checkpoint_4'])
+        self.assertEqual(hs['start_distance_miles'], 25.0)
+        self.assertEqual(hs['end_distance_miles'], 75.0)
+        self.assertEqual(hs['affected_distance_miles'], 50.0)
+        self.assertTrue(hs['affected_distance_supported'])
+
+    def test_separate_hotspots_and_route_distance_ordering_and_dedup(self):
+        # Supply unordered & duplicate checkpoints with two separated elevated clusters.
+        cps = [
+            self._cp(5, 150.0, 30.20, -95.50, 'HIGH', 64),
+            self._cp(2, 25.0, 32.30, -96.50, 'HIGH', 55),
+            self._cp(2, 25.0, 32.30, -96.50, 'HIGH', 55),  # duplicate
+            self._cp(3, 50.0, 31.80, -96.20, 'LOW', 15),
+            self._cp(4, 125.0, 30.60, -95.70, 'SEVERE', 84),
+            self._cp(1, 0.0, 32.77, -96.79, 'UNKNOWN', None, {'available': False}),
+        ]
+        res = identify_route_hotspots(route_id='route_1', checkpoints=cps)
+        summary = res['hotspot_summary']
+        self.assertEqual(summary['total_hotspots'], 2)
+        self.assertEqual(summary['high_hotspot_count'], 1)
+        self.assertEqual(summary['severe_hotspot_count'], 1)
+        self.assertEqual(summary['unknown_checkpoint_count'], 1)
+        self.assertEqual(summary['deduplicated_checkpoint_count'], 1)
+        self.assertEqual(res['hotspots'][0]['start_distance_miles'], 25.0)
+        self.assertEqual(res['hotspots'][1]['start_distance_miles'], 125.0)
+        self.assertEqual(res['hotspots'][1]['checkpoint_ids'], ['checkpoint_4', 'checkpoint_5'])
+
+    def test_hotspots_api_endpoint_and_invalid_coordinates_rejected(self):
+        valid_resp = self.client.post(
+            self.hotspots_url,
+            {
+                'route_id': 'route_1',
+                'checkpoints': [
+                    self._cp(1, 0.0, 32.77, -96.79, 'LOW', 10),
+                    self._cp(2, 25.0, 32.30, -96.50, 'HIGH', 66),
+                ],
+            },
+            format='json',
+        )
+        self.assertEqual(valid_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(valid_resp.json()['hotspot_summary']['total_hotspots'], 1)
+
+        bad_coord_resp = self.client.post(
+            self.hotspots_url,
+            {
+                'route_id': 'route_1',
+                'checkpoints': [
+                    self._cp(1, 0.0, 120.0, -96.79, 'HIGH', 60),
+                ],
+            },
+            format='json',
+        )
+        self.assertEqual(bad_coord_resp.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(bad_coord_resp.json()['error_code'], 'invalid_weather_input')

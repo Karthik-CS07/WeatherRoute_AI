@@ -109,10 +109,14 @@ export function buildMapCheckpoints(weatherData, riskData) {
   }
 
   const riskById = new Map();
+  const confById = new Map();
   if (Array.isArray(riskData?.checkpoints)) {
     for (const cp of riskData.checkpoints) {
       if (cp?.checkpoint_id) {
         riskById.set(cp.checkpoint_id, cp.risk_assessment || null);
+        if (cp.data_confidence) {
+          confById.set(cp.checkpoint_id, cp.data_confidence);
+        }
       }
     }
   }
@@ -132,11 +136,13 @@ export function buildMapCheckpoints(weatherData, riskData) {
     seenCoords.add(dedupKey);
 
     const riskAssessment = riskById.get(cp.checkpoint_id) || cp.risk_assessment || null;
+    const dataConfidence = confById.get(cp.checkpoint_id) || cp.data_confidence || null;
     const riskLevel = riskAssessment?.risk_level || 'UNKNOWN';
 
     merged.push({
       ...cp,
       risk_assessment: riskAssessment,
+      data_confidence: dataConfidence,
       risk_level: riskLevel,
       marker_colors: getCheckpointRiskColor(riskLevel),
     });

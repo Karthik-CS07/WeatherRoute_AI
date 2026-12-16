@@ -4,6 +4,8 @@ from recommendations.configuration import get_recommendation_config
 from recommendations.exceptions import InvalidRecommendationConfigError
 from recommendations.services.recommendation_explanation import build_route_explanations
 from recommendations.services.route_comparison import prepare_routes_for_comparison
+from risk_engine.services.hotspot_service import identify_route_hotspots
+from weather.services.confidence_service import assess_route_weather_confidence
 
 RECOMMENDATION_DISCLAIMER = (
     'WeatherRoute AI recommendations are weather-based decision-support suggestions '
@@ -134,6 +136,12 @@ def evaluate_route_recommendations(routes, load_profile=None, config=None):
             'No route meets minimum weather data coverage criteria for a recommendation.'
         )
 
+    raw_routes_by_id = {
+        str(r.get('route_id', '')).strip(): r
+        for r in routes
+        if isinstance(r, dict) and r.get('route_id')
+    }
+
     ranked_output = []
     for idx, route in enumerate(ranked, start=1):
         exp = route['exposure']
@@ -143,6 +151,25 @@ def evaluate_route_recommendations(routes, load_profile=None, config=None):
             all_routes=ranked,
             preferred_route=preferred,
             thresholds=thresholds,
+        )
+
+        raw_route = raw_routes_by_id.get(route['route_id'], {})
+        raw_cps = raw_route.get('checkpoints') or []
+        hotspot_res = identify_route_hotspots(
+            route_id=route['route_id'],
+            checkpoints=raw_cps,
+            load_profile=load_profile,
+            require_coordinates=False,
+        )
+        has_weather_payloads = any(isinstance(cp.get('weather'), dict) for cp in raw_cps)
+        weather_confidence = (
+            assess_route_weather_confidence(
+                route_id=route['route_id'],
+                checkpoints=raw_cps,
+                require_coordinates=False,
+            )
+            if has_weather_payloads
+            else raw_route.get('weather_confidence')
         )
 
         ranked_output.append(
@@ -163,6 +190,9 @@ def evaluate_route_recommendations(routes, load_profile=None, config=None):
                 'moderate_exposure_miles': exp['moderate_exposure_miles'],
                 'low_exposure_miles': exp['low_exposure_miles'],
                 'unknown_exposure_miles': exp['unknown_exposure_miles'],
+                'hotspots': hotspot_res['hotspots'],
+                'hotspot_summary': hotspot_res['hotspot_summary'],
+                'weather_confidence': weather_confidence,
                 'explanation': narrative['explanation'],
                 'trade_offs': narrative['trade_offs'],
             }

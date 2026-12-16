@@ -5,7 +5,19 @@ from django.test.runner import DiscoverRunner
 
 
 class NeonAwareDiscoverRunner(DiscoverRunner):
-    """Terminate idle pooler (PgBouncer) sessions on temporary test DBs before DROP DATABASE."""
+    """Terminate idle pooler (PgBouncer) sessions on temporary test DBs during setup/teardown."""
+
+    def setup_databases(self, **kwargs):
+        if not self.keepdb:
+            for alias in connections:
+                conn = connections[alias]
+                if conn.vendor == 'postgresql':
+                    test_db_name = conn.settings_dict.get('TEST', {}).get('NAME') or (
+                        f"test_{conn.settings_dict.get('NAME', '')}"
+                    )
+                    if test_db_name.startswith('test_'):
+                        self._terminate_test_db_sessions(alias, test_db_name)
+        return super().setup_databases(**kwargs)
 
     def teardown_databases(self, old_config, **kwargs):
         if not self.keepdb:

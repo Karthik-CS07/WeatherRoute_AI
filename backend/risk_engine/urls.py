@@ -1,6 +1,10 @@
 from django.urls import path
 
-from risk_engine.views import AssessCheckpointRiskView, AssessRouteRiskView
+from risk_engine.views import (
+    AssessCheckpointRiskView,
+    AssessRouteRiskView,
+    HotspotsAnalysisView,
+)
 
 urlpatterns = [
     path('assess-route/', AssessRouteRiskView.as_view(), name='risk-assess-route'),
@@ -9,4 +13,5 @@ urlpatterns = [
         AssessCheckpointRiskView.as_view(),
         name='risk-assess-checkpoint',
     ),
+    path('hotspots/', HotspotsAnalysisView.as_view(), name='risk-hotspots'),
 ]

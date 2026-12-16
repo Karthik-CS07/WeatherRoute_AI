@@ -13,9 +13,11 @@ from recommendations.services.recommendation_engine import (
 )
 from recommendations.services.risk_exposure_calculator import calculate_route_risk_exposure
 from risk_engine.configuration import classify_risk_score
+from risk_engine.services.hotspot_service import identify_route_hotspots
 from risk_engine.services.load_adjustment import resolve_load_profile
 from risk_engine.services.risk_calculator import assess_checkpoint_risk
 from weather.exceptions import WeatherError
+from weather.services.confidence_service import assess_route_weather_confidence
 from weather.services.open_meteo_service import fetch_hourly_forecast, validate_lat_lon
 from weather.services.weather_checkpoint_service import (
     calculate_checkpoint_arrival_time,
@@ -228,6 +230,22 @@ def _evaluate_route_for_scenario(
     else:
         route_assessment_status = 'ASSESSED'
 
+    hotspot_data = identify_route_hotspots(
+        route_id=route_id,
+        checkpoints=assessed_checkpoints,
+        require_coordinates=True,
+    )
+    confidence_report = assess_route_weather_confidence(
+        route_id=route_id,
+        checkpoints=assessed_checkpoints,
+        require_coordinates=True,
+    )
+    conf_by_id = {c['checkpoint_id']: c for c in confidence_report['checkpoints']}
+    enriched_checkpoints = [
+        {**cp, 'data_confidence': conf_by_id.get(cp['checkpoint_id'])}
+        for cp in assessed_checkpoints
+    ]
+
     route_metrics = {
         'route_id': route_id,
         'route_name': route_name,
@@ -250,7 +268,10 @@ def _evaluate_route_for_scenario(
         'weather_coverage_percentage': exposure['weather_coverage_percentage'],
         'average_risk_score': avg_score,
         'assessment_status': route_assessment_status,
-        'checkpoint_assessments': assessed_checkpoints,
+        'hotspots': hotspot_data['hotspots'],
+        'hotspot_summary': hotspot_data['hotspot_summary'],
+        'weather_confidence': confidence_report,
+        'checkpoint_assessments': enriched_checkpoints,
     }
     route_metrics['recommendation_status'] = _determine_route_status(route_metrics, thresholds)
     return route_metrics

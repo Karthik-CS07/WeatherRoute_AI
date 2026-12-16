@@ -1,5 +1,7 @@
 import { RISK_LEVEL_STYLES } from '../utils/constants';
 import { formatEstimatedArrival } from '../utils/formatters';
+import { findHotspotForCheckpoint } from '../utils/intelligenceUtils';
+import WeatherConfidenceBadge from './WeatherConfidenceBadge';
 
 function formatValue(val, unit) {
   if (val === null || val === undefined || Number.isNaN(val)) {
@@ -15,6 +17,7 @@ export default function CheckpointDetailPanel({
   selectedHourOffset = 0,
   scenarioLabel = null,
   simulationName = null,
+  hotspots = [],
   onClose,
 }) {
   if (!checkpoint) {
@@ -34,6 +37,8 @@ export default function CheckpointDetailPanel({
 
   const weather = checkpoint.weather || {};
   const risk = checkpoint.risk_assessment;
+  const dataConfidence = checkpoint.data_confidence || null;
+  const parentHotspot = findHotspotForCheckpoint(hotspots, checkpoint.checkpoint_id);
   const riskLevel = risk?.risk_level || 'UNKNOWN';
   const riskStyle = RISK_LEVEL_STYLES[riskLevel] || RISK_LEVEL_STYLES.UNKNOWN;
   const isWeatherAvailable = Boolean(weather.available);
@@ -260,6 +265,29 @@ export default function CheckpointDetailPanel({
           Risk assessment has not been run for this route yet; checkpoint is displayed as{' '}
           <span className="font-semibold text-slate-200">UNKNOWN</span>.
         </p>
+      )}
+
+      {parentHotspot && (
+        <div className="space-y-1 border-t border-slate-800 pt-3">
+          <p className="font-semibold text-orange-300">
+            Part of Hotspot #{parentHotspot.hotspot_order} ({parentHotspot.severity})
+          </p>
+          <p className="text-[11px] text-slate-300">{parentHotspot.explanation}</p>
+        </div>
+      )}
+
+      {dataConfidence && (
+        <div className="space-y-1.5 border-t border-slate-800 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-slate-200">Weather Data Confidence</span>
+            <WeatherConfidenceBadge
+              confidenceLevel={dataConfidence.confidence_level}
+              confidenceScore={dataConfidence.confidence_score}
+              compact
+            />
+          </div>
+          <p className="text-[11px] text-slate-300">{dataConfidence.explanation}</p>
+        </div>
       )}
     </aside>
   );

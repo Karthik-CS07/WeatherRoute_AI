@@ -6,6 +6,7 @@ import ForecastSlider from './ForecastSlider';
 import ForecastSummaryPanel from './ForecastSummaryPanel';
 import RecommendationPanel from './RecommendationPanel';
 import RiskAssessmentPanel from './RiskAssessmentPanel';
+import RiskHotspotPanel from './RiskHotspotPanel';
 import RiskLegend from './RiskLegend';
 import RouteCard from './RouteCard';
 import RouteMap from './RouteMap';
@@ -20,6 +21,7 @@ import {
   computeForecastSummary,
   extractForecastSliceAtHour,
 } from '../utils/forecastUtils';
+import { resolveActiveRouteIntelligence } from '../utils/intelligenceUtils';
 import { buildMapCheckpoints } from '../utils/mapGeometry';
 import {
   buildSimulationMapCheckpoints,
@@ -46,6 +48,7 @@ export default function RouteComparisonGrid({
   onRunSimulation,
 }) {
   const [selectedCheckpointId, setSelectedCheckpointId] = useState(null);
+  const [selectedHotspotId, setSelectedHotspotId] = useState(null);
 
   const routes = useMemo(() => result?.routes || [], [result]);
 
@@ -56,9 +59,10 @@ export default function RouteComparisonGrid({
     }
   }, [routes, selectedRouteId, onSelectRoute]);
 
-  // Reset selected checkpoint when switching routes.
+  // Reset selected checkpoint & hotspot when switching routes.
   useEffect(() => {
     setSelectedCheckpointId(null);
+    setSelectedHotspotId(null);
   }, [selectedRouteId]);
 
   const {
@@ -172,6 +176,46 @@ export default function RouteComparisonGrid({
 
   const selectedCheckpoint =
     activeMapCheckpoints.find((cp) => cp.checkpoint_id === selectedCheckpointId) || null;
+
+  const activeIntelligence = useMemo(
+    () =>
+      resolveActiveRouteIntelligence({
+        activeMapViewMode,
+        activeRouteId,
+        selectedWeatherState,
+        selectedRiskState,
+        recommendationData,
+        activeForecastData,
+        selectedHourOffset,
+        scenarioRouteResult,
+        simulatedActiveRoute,
+        selectedDepartureScenario,
+        simulationName: simulationData?.simulation_name,
+      }),
+    [
+      activeMapViewMode,
+      activeRouteId,
+      selectedWeatherState,
+      selectedRiskState,
+      recommendationData,
+      activeForecastData,
+      selectedHourOffset,
+      scenarioRouteResult,
+      simulatedActiveRoute,
+      selectedDepartureScenario,
+      simulationData,
+    ]
+  );
+
+  // Clear stale hotspot focus if active mode/hour/scenario changes its hotspot list.
+  useEffect(() => {
+    if (
+      selectedHotspotId &&
+      !activeIntelligence.hotspots.some((h) => h.hotspot_id === selectedHotspotId)
+    ) {
+      setSelectedHotspotId(null);
+    }
+  }, [activeIntelligence.hotspots, selectedHotspotId]);
 
   const loadForecastForSelected = forecastState?.loadForecastWindow;
 
@@ -317,12 +361,16 @@ export default function RouteComparisonGrid({
               simulationCheckpoints={isSimulationMapMode ? simulationMapCheckpoints : null}
               viewMode={activeMapViewMode}
               heatmapEnabled={heatmapEnabled}
+              hotspots={activeIntelligence.hotspots}
+              selectedHotspotId={selectedHotspotId}
+              onSelectHotspot={setSelectedHotspotId}
             />
             <RiskLegend
               heatmapActive={
                 (activeMapViewMode === 'exploratory' || activeMapViewMode === 'simulation') &&
                 heatmapEnabled
               }
+              hotspotsActive={activeIntelligence.hotspots.length > 0}
             />
           </div>
 
@@ -334,6 +382,7 @@ export default function RouteComparisonGrid({
               selectedHourOffset={selectedHourOffset}
               scenarioLabel={selectedDepartureScenario?.display_label || null}
               simulationName={simulationData?.simulation_name || null}
+              hotspots={activeIntelligence.hotspots}
               onClose={selectedCheckpoint ? () => setSelectedCheckpointId(null) : null}
             />
           </div>
@@ -343,9 +392,15 @@ export default function RouteComparisonGrid({
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {routes.map((route, index) => {
           const routeWeather = weatherByRoute?.[route.route_id];
+          const routeRisk = riskByRoute?.[route.route_id];
           const recInfo = recommendationData?.ranked_routes?.find(
             (r) => r.route_id === route.route_id
           );
+          const routeConfidence =
+            routeRisk?.data?.weather_confidence ||
+            recInfo?.weather_confidence ||
+            routeWeather?.data?.weather_confidence ||
+            null;
           return (
             <RouteCard
               key={route.route_id}
@@ -357,10 +412,18 @@ export default function RouteComparisonGrid({
               checkpointCount={routeWeather?.data?.checkpoint_count ?? 0}
               onLoadWeather={() => onLoadWeather(route, departureDatetime)}
               recommendationInfo={recInfo}
+              confidenceInfo={routeConfidence}
             />
           );
         })}
       </div>
+
+      <RiskHotspotPanel
+        route={selectedRoute}
+        intelligence={activeIntelligence}
+        selectedHotspotId={selectedHotspotId}
+        onSelectHotspot={setSelectedHotspotId}
+      />
 
       <RecommendationPanel
         routes={routes}

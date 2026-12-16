@@ -10,6 +10,10 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from weather.exceptions import InvalidCoordinatesError
+from weather.services.confidence_service import (
+    assess_checkpoint_confidence,
+    assess_route_weather_confidence,
+)
 from weather.services.open_meteo_service import fetch_hourly_forecast
 from weather.services.weather_checkpoint_service import (
     calculate_checkpoint_arrival_time,
@@ -482,3 +486,190 @@ class RouteForecast48HourEndpointTests(TestCase):
             format='json',
         )
         self.assertEqual(bad_profile.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class WeatherDataConfidenceTests(TestCase):
+    """Phase 11 tests for Weather Data Confidence Engine & API."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.confidence_url = '/api/weather/data-confidence/'
+        self.ref_time = datetime(2026, 12, 17, 14, 0, tzinfo=timezone.utc)
+
+    def _full_weather(self, **overrides):
+        base = {
+            'available': True,
+            'forecast_time': '2026-12-17T14:00:00+00:00',
+            'fetched_at': '2026-12-17T13:30:00+00:00',
+            'data_source': 'Open-Meteo Forecast API',
+            'temperature_c': 16.0,
+            'humidity_percent': 60.0,
+            'wind_speed_kmh': 12.0,
+            'wind_gusts_kmh': 20.0,
+            'precipitation_mm': 0.0,
+            'rain_mm': 0.0,
+            'snowfall_cm': 0.0,
+            'weather_code': 1,
+            'visibility_m': 16000.0,
+        }
+        base.update(overrides)
+        return base
+
+    def test_high_moderate_low_and_unavailable_confidence_bands(self):
+        high_cp = {
+            'checkpoint_id': 'cp_high',
+            'checkpoint_order': 1,
+            'latitude': 32.77,
+            'longitude': -96.79,
+            'estimated_arrival_time': '2026-12-17T14:10:00+00:00',
+            'weather': self._full_weather(),
+        }
+        high_res = assess_checkpoint_confidence(high_cp, reference_time=self.ref_time)
+        self.assertEqual(high_res['confidence_level'], 'HIGH')
+        self.assertGreaterEqual(high_res['confidence_score'], 80)
+
+        moderate_cp = {
+            'checkpoint_id': 'cp_mod',
+            'checkpoint_order': 2,
+            'latitude': 31.50,
+            'longitude': -96.10,
+            'estimated_arrival_time': '2026-12-17T15:30:00+00:00',  # 90m offset
+            'weather': self._full_weather(
+                wind_gusts_kmh=None,
+                visibility_m=None,
+                fetched_at='2026-12-17T06:00:00+00:00',  # 8h aging
+            ),
+        }
+        mod_res = assess_checkpoint_confidence(moderate_cp, reference_time=self.ref_time)
+        self.assertEqual(mod_res['confidence_level'], 'MODERATE')
+        self.assertTrue(50 <= mod_res['confidence_score'] <= 79)
+
+        low_cp = {
+            'checkpoint_id': 'cp_low',
+            'checkpoint_order': 3,
+            'latitude': 30.50,
+            'longitude': -95.70,
+            'estimated_arrival_time': '2026-12-17T17:30:00+00:00',  # > 3h mismatch
+            'weather': self._full_weather(
+                wind_gusts_kmh=None,
+                precipitation_mm=None,
+                rain_mm=None,
+                snowfall_cm=None,
+                visibility_m=None,
+                fetched_at='2026-12-15T10:00:00+00:00',  # > 48h very stale
+            ),
+        }
+        low_res = assess_checkpoint_confidence(low_cp, reference_time=self.ref_time)
+        self.assertEqual(low_res['confidence_level'], 'LOW')
+        self.assertTrue(1 <= low_res['confidence_score'] <= 49)
+
+        unavail_cp = {
+            'checkpoint_id': 'cp_none',
+            'checkpoint_order': 4,
+            'latitude': 29.76,
+            'longitude': -95.36,
+            'weather': {'available': False, 'unavailable_reason': 'Outside forecast horizon.'},
+        }
+        unavail_res = assess_checkpoint_confidence(unavail_cp, reference_time=self.ref_time)
+        self.assertEqual(unavail_res['confidence_level'], 'UNAVAILABLE')
+        self.assertIsNone(unavail_res['confidence_score'])
+        self.assertFalse(unavail_res['usable'])
+
+    def test_stale_vs_missing_timestamps_and_unknown_age_handling(self):
+        # Missing fetched_at -> freshness is UNKNOWN (never assumed fresh)
+        unknown_age_cp = {
+            'checkpoint_id': 'cp_no_age',
+            'checkpoint_order': 1,
+            'latitude': 32.77,
+            'longitude': -96.79,
+            'estimated_arrival_time': '2026-12-17T14:00:00+00:00',
+            'weather': self._full_weather(fetched_at=None),
+        }
+        unknown_age_res = assess_checkpoint_confidence(
+            unknown_age_cp, reference_time=self.ref_time
+        )
+        self.assertEqual(unknown_age_res['components']['freshness']['status'], 'UNKNOWN')
+        self.assertIsNone(unknown_age_res['components']['freshness']['score'])
+
+        # Missing forecast_time -> alignment cannot be verified and confidence drops
+        missing_ts_cp = {
+            'checkpoint_id': 'cp_no_fc_time',
+            'checkpoint_order': 2,
+            'latitude': 32.77,
+            'longitude': -96.79,
+            'estimated_arrival_time': '2026-12-17T14:00:00+00:00',
+            'weather': self._full_weather(forecast_time=None, fetched_at=None),
+        }
+        missing_ts_res = assess_checkpoint_confidence(
+            missing_ts_cp, reference_time=self.ref_time
+        )
+        self.assertEqual(
+            missing_ts_res['components']['time_alignment']['status'], 'MISSING_TIMESTAMP'
+        )
+        self.assertEqual(missing_ts_res['confidence_level'], 'LOW')
+
+        # Stale forecast is distinct from UNAVAILABLE missing forecast
+        stale_cp = {
+            'checkpoint_id': 'cp_stale',
+            'checkpoint_order': 3,
+            'latitude': 32.77,
+            'longitude': -96.79,
+            'estimated_arrival_time': '2026-12-17T14:00:00+00:00',
+            'weather': self._full_weather(fetched_at='2026-12-16T00:00:00+00:00'),
+        }
+        stale_res = assess_checkpoint_confidence(stale_cp, reference_time=self.ref_time)
+        self.assertTrue(stale_res['usable'])
+        self.assertTrue(stale_res['components']['freshness']['stale'])
+        self.assertEqual(stale_res['components']['freshness']['status'], 'STALE')
+
+    def test_confidence_independent_of_risk_severity_and_api_validation(self):
+        severe_storm_high_conf = {
+            'checkpoint_id': 'cp_storm',
+            'checkpoint_order': 1,
+            'latitude': 32.77,
+            'longitude': -96.79,
+            'estimated_arrival_time': '2026-12-17T14:00:00+00:00',
+            'weather': self._full_weather(
+                wind_speed_kmh=90.0,
+                wind_gusts_kmh=115.0,
+                precipitation_mm=28.0,
+                rain_mm=28.0,
+                visibility_m=300.0,
+            ),
+        }
+        report = assess_route_weather_confidence(
+            route_id='route_storm',
+            checkpoints=[severe_storm_high_conf],
+            reference_time=self.ref_time,
+        )
+        self.assertEqual(report['overall_confidence_level'], 'HIGH')
+        self.assertGreaterEqual(report['overall_confidence_score'], 80)
+
+        api_resp = self.client.post(
+            self.confidence_url,
+            {
+                'route_id': 'route_storm',
+                'reference_datetime': self.ref_time.isoformat(),
+                'checkpoints': [severe_storm_high_conf],
+            },
+            format='json',
+        )
+        self.assertEqual(api_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(api_resp.json()['overall_confidence_level'], 'HIGH')
+
+        bad_coord_resp = self.client.post(
+            self.confidence_url,
+            {
+                'route_id': 'route_storm',
+                'checkpoints': [
+                    {
+                        'checkpoint_id': 'cp_bad',
+                        'latitude': 99.0,
+                        'longitude': -96.0,
+                        'weather': self._full_weather(),
+                    }
+                ],
+            },
+            format='json',
+        )
+        self.assertEqual(bad_coord_resp.status_code, status.HTTP_400_BAD_REQUEST)

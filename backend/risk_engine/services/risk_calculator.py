@@ -227,6 +227,41 @@ def assess_route_risk(
     )
     highest_score = max(available_scores) if available_scores else None
 
+    from risk_engine.services.hotspot_service import identify_route_hotspots
+    from weather.services.confidence_service import assess_route_weather_confidence
+
+    hotspot_inputs = [
+        {**cp_rec, 'weather': src_cp.get('weather')}
+        for cp_rec, src_cp in zip(assessed_checkpoints, checkpoints)
+    ]
+    hotspot_data = identify_route_hotspots(
+        route_id=route_id,
+        checkpoints=hotspot_inputs,
+        hotspot_config=None,
+        risk_config=cfg,
+        require_coordinates=False,
+    )
+
+    confidence_inputs = [
+        {
+            **cp_rec,
+            'weather': src_cp.get('weather'),
+            'weather_source': src_cp.get('weather_source'),
+            'is_simulated_override': src_cp.get('is_simulated_override'),
+        }
+        for cp_rec, src_cp in zip(assessed_checkpoints, checkpoints)
+    ]
+    weather_confidence = assess_route_weather_confidence(
+        route_id=route_id,
+        checkpoints=confidence_inputs,
+        require_coordinates=False,
+    )
+    conf_by_id = {c['checkpoint_id']: c for c in weather_confidence['checkpoints']}
+    assessed_with_conf = [
+        {**cp_rec, 'data_confidence': conf_by_id.get(cp_rec['checkpoint_id'])}
+        for cp_rec in assessed_checkpoints
+    ]
+
     return {
         'route_id': route_id,
         'load_profile': {
@@ -255,7 +290,15 @@ def assess_route_risk(
             'average_risk_score': average_score,
             'highest_risk_score': highest_score,
             'highest_risk_checkpoint': highest_checkpoint,
+            'hotspot_count': hotspot_data['hotspot_summary']['total_hotspots'],
+            'severe_hotspot_count': hotspot_data['hotspot_summary']['severe_hotspot_count'],
+            'high_hotspot_count': hotspot_data['hotspot_summary']['high_hotspot_count'],
+            'weather_confidence_score': weather_confidence['overall_confidence_score'],
+            'weather_confidence_level': weather_confidence['overall_confidence_level'],
             'disclaimer': ROUTE_RISK_DISCLAIMER,
         },
-        'checkpoints': assessed_checkpoints,
+        'hotspots': hotspot_data['hotspots'],
+        'hotspot_summary': hotspot_data['hotspot_summary'],
+        'weather_confidence': weather_confidence,
+        'checkpoints': assessed_with_conf,
     }

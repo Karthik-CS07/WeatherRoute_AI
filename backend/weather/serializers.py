@@ -180,3 +180,35 @@ class RouteForecastRequestSerializer(serializers.Serializer):
                 {'selected_hour_offset': [f'selected_hour_offset cannot exceed horizon_hours ({horizon}).']}
             )
         return attrs
+
+
+class WeatherConfidenceRequestSerializer(serializers.Serializer):
+    """Validates POST /api/weather/data-confidence/ payloads."""
+
+    route_id = serializers.CharField(
+        required=False,
+        allow_null=True,
+        allow_blank=True,
+        max_length=64,
+        default='route_1',
+    )
+    checkpoints = serializers.ListField(
+        child=serializers.DictField(),
+        required=True,
+        allow_empty=False,
+        error_messages={
+            'required': 'checkpoints list is required.',
+            'empty': 'checkpoints must contain at least one checkpoint.',
+        },
+    )
+    reference_datetime = serializers.CharField(
+        required=False,
+        allow_null=True,
+        allow_blank=True,
+        default=None,
+    )
+
+    def validate_reference_datetime(self, value):
+        if value is None or not value.strip():
+            return None
+        return parse_iso_datetime(value, field_name='reference_datetime')

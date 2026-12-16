@@ -74,6 +74,7 @@ def _build_weather_record_at_index(
     offset_minutes=0.0,
     within_48h=True,
     available_range=None,
+    source_meta=None,
 ):
     weather_values = {}
     missing_fields = []
@@ -95,7 +96,7 @@ def _build_weather_record_at_index(
         )
 
     weather_description = describe_weather_code(weather_values.get('weather_code'))
-    return {
+    record = {
         'available': True,
         'partial_data': len(missing_fields) > 0,
         'forecast_time': slot_utc.astimezone(output_tz).isoformat(),
@@ -106,6 +107,12 @@ def _build_weather_record_at_index(
         **weather_values,
         'weather_description': weather_description,
     }
+    if isinstance(source_meta, dict):
+        if source_meta.get('data_source'):
+            record['data_source'] = source_meta['data_source']
+        if source_meta.get('fetched_at'):
+            record['fetched_at'] = source_meta['fetched_at']
+    return record
 
 
 def match_forecast_to_arrival(forecast_payload, arrival_datetime):
@@ -175,6 +182,7 @@ def match_forecast_to_arrival(forecast_payload, arrival_datetime):
         offset_minutes=offset_minutes,
         within_48h=within_48h,
         available_range=available_range,
+        source_meta=forecast_payload.get('weatherroute_meta'),
     )
 
 
@@ -255,6 +263,7 @@ def extract_forecast_window(
                 offset_minutes=0.0,
                 within_48h=hour_offset <= 48,
                 available_range=available_range,
+                source_meta=forecast_payload.get('weatherroute_meta'),
             )
 
         slots.append(

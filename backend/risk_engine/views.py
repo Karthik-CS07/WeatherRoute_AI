@@ -6,12 +6,14 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from risk_engine.configuration import get_risk_config
+from risk_engine.configuration import get_hotspot_config, get_risk_config
 from risk_engine.exceptions import RiskEngineError
 from risk_engine.serializers import (
     AssessCheckpointRiskRequestSerializer,
     AssessRouteRiskRequestSerializer,
+    HotspotsRequestSerializer,
 )
+from risk_engine.services.hotspot_service import identify_route_hotspots
 from risk_engine.services.load_adjustment import resolve_load_profile
 from risk_engine.services.risk_calculator import assess_checkpoint_risk, assess_route_risk
 
@@ -141,6 +143,57 @@ class AssessCheckpointRiskView(APIView):
                     'is_default': profile_info['is_default'],
                 },
                 'risk_assessment': result,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class HotspotsAnalysisView(APIView):
+    """POST /api/risk/hotspots/"""
+
+    def post(self, request):
+        serializer = HotspotsRequestSerializer(data=request.data)
+        if not serializer.is_valid():
+            return _error_response(
+                _first_serializer_error(serializer.errors),
+                status.HTTP_400_BAD_REQUEST,
+                error_code='validation_error',
+                details=serializer.errors,
+            )
+
+        data = serializer.validated_data
+        hs_cfg = get_hotspot_config()
+        if data.get('max_grouping_gap_miles') is not None:
+            hs_cfg['max_grouping_gap_miles'] = data['max_grouping_gap_miles']
+
+        try:
+            hotspot_result = identify_route_hotspots(
+                route_id=data.get('route_id') or 'route_1',
+                checkpoints=data['checkpoints'],
+                load_profile=data.get('load_profile'),
+                hotspot_config=hs_cfg,
+                require_coordinates=True,
+            )
+        except RiskEngineError as exc:
+            return _error_response(
+                exc.message,
+                exc.status_code,
+                error_code=exc.error_code,
+                details=exc.details,
+            )
+        except Exception:
+            logger.exception('Unexpected error identifying route risk hotspots.')
+            return _error_response(
+                'An unexpected error occurred while identifying weather-risk hotspots.',
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                error_code='internal_error',
+            )
+
+        return Response(
+            {
+                'status': 'success',
+                'message': 'Route weather-risk hotspot analysis completed.',
+                **hotspot_result,
             },
             status=status.HTTP_200_OK,
         )

@@ -2,9 +2,14 @@
 
 from datetime import datetime, timezone
 
+from risk_engine.services.hotspot_service import identify_route_hotspots
 from risk_engine.services.load_adjustment import resolve_load_profile
 from risk_engine.services.risk_calculator import assess_checkpoint_risk
 from weather.exceptions import InvalidCoordinatesError, WeatherError
+from weather.services.confidence_service import (
+    assess_checkpoint_confidence,
+    assess_route_weather_confidence,
+)
 from weather.services.open_meteo_service import fetch_hourly_forecast, validate_lat_lon
 from weather.services.weather_matching_service import extract_forecast_window
 
@@ -99,6 +104,14 @@ def generate_route_forecast_window(
                 h = slot['hour_offset']
                 weather = slot['weather']
                 risk_assessment = assess_checkpoint_risk(weather, profile_info)
+                slot_conf = assess_checkpoint_confidence(
+                    {
+                        **cp,
+                        'estimated_arrival_time': slot['forecast_time'],
+                        'weather': weather,
+                    },
+                    reference_time=ref_dt,
+                )
 
                 if hour_availability[h]['forecast_time'] is None:
                     hour_availability[h]['forecast_time'] = slot['forecast_time']
@@ -117,12 +130,17 @@ def generate_route_forecast_window(
                         'forecast_time': slot['forecast_time'],
                         'weather': weather,
                         'risk_assessment': risk_assessment,
+                        'data_confidence': slot_conf,
                     }
                 )
         else:
             reason = window.get('unavailable_reason') or 'Forecast data unavailable.'
             fallback_weather = _unavailable_slot_weather(reason)
             fallback_risk = assess_checkpoint_risk(fallback_weather, profile_info)
+            fallback_conf = assess_checkpoint_confidence(
+                {**cp, 'weather': fallback_weather},
+                reference_time=ref_dt,
+            )
             for h in range(0, clamped_horizon + 1):
                 total_slots += 1
                 unavailable_slots += 1
@@ -133,6 +151,7 @@ def generate_route_forecast_window(
                         'forecast_time': None,
                         'weather': dict(fallback_weather),
                         'risk_assessment': dict(fallback_risk),
+                        'data_confidence': dict(fallback_conf),
                     }
                 )
 
@@ -174,6 +193,44 @@ def generate_route_forecast_window(
 
     selected_forecast_time = available_hours[resolved_selected_hour]['forecast_time']
 
+    hourly_intelligence = []
+    for h in range(0, clamped_horizon + 1):
+        slice_cps = []
+        for cp in enriched_checkpoints:
+            slot = cp['hourly_forecasts'][h]
+            slice_cps.append(
+                {
+                    'checkpoint_id': cp['checkpoint_id'],
+                    'checkpoint_order': cp['checkpoint_order'],
+                    'latitude': cp['latitude'],
+                    'longitude': cp['longitude'],
+                    'distance_from_origin_miles': cp['distance_from_origin_miles'],
+                    'estimated_arrival_time': slot.get('forecast_time') or cp.get('estimated_arrival_time'),
+                    'weather': slot['weather'],
+                    'risk_assessment': slot['risk_assessment'],
+                }
+            )
+        hs_slice = identify_route_hotspots(
+            route_id=route_id,
+            checkpoints=slice_cps,
+            require_coordinates=True,
+        )
+        conf_slice = assess_route_weather_confidence(
+            route_id=route_id,
+            checkpoints=slice_cps,
+            reference_time=ref_dt,
+            require_coordinates=True,
+        )
+        hourly_intelligence.append(
+            {
+                'hour_offset': h,
+                'forecast_time': available_hours[h]['forecast_time'],
+                'hotspots': hs_slice['hotspots'],
+                'hotspot_summary': hs_slice['hotspot_summary'],
+                'weather_confidence': conf_slice,
+            }
+        )
+
     return {
         'route_id': route_id,
         'load_profile': profile_info['profile_key'],
@@ -184,6 +241,7 @@ def generate_route_forecast_window(
         'selected_hour_offset': resolved_selected_hour,
         'selected_forecast_time': selected_forecast_time,
         'available_hours': available_hours,
+        'hourly_intelligence': hourly_intelligence,
         'checkpoint_count': len(enriched_checkpoints),
         'checkpoints': enriched_checkpoints,
         'data_availability': {

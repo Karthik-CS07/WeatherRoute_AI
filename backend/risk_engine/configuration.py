@@ -13,6 +13,13 @@ RISK_LEVEL_BANDS = (
 
 DEFAULT_LOAD_PROFILE = 'STANDARD_TRUCK'
 
+DEFAULT_HOTSPOT_CONFIG = {
+    'qualifying_risk_levels': ('HIGH', 'SEVERE'),
+    # Allows adjacent 10-, 25-, or 50-mile sampled checkpoints in the same corridor cluster to group.
+    'max_grouping_gap_miles': 55.0,
+    'require_contiguous_elevated': True,
+}
+
 DEFAULT_RISK_CONFIG = {
     'thresholds': {
         'LOW': (0, 24),
@@ -141,6 +148,15 @@ def get_risk_config():
                 config[key].update(value)
             else:
                 config[key] = value
+    return config
+
+
+def get_hotspot_config():
+    """Return active hotspot grouping configuration, allowing settings overrides."""
+    config = deepcopy(DEFAULT_HOTSPOT_CONFIG)
+    custom = getattr(settings, 'WEATHERROUTE_HOTSPOT_CONFIG', None)
+    if isinstance(custom, dict):
+        config.update(custom)
     return config
 
 

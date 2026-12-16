@@ -6,11 +6,11 @@
 
 WeatherRoute AI is a full-stack transportation safety platform designed to evaluate weather hazards along commercial truck routes and support safer routing and dispatch decisions.
 
-**Current Scope (Phase 10 – PostgreSQL Database Integration with Neon):**
-- React.js + Vite + Tailwind CSS + **Leaflet + OpenStreetMap** interactive map with route planning, Open-Meteo checkpoint weather, load-sensitive risk scoring, route recommendations, interactive 0–48h forecast slider + heatmap, Smart Departure Time Advisor (`0h`–`+12h`), and What-If Simulation Engine (`simulations`).
-- Django + Django REST Framework backend connected to **Neon PostgreSQL** via `DATABASE_URL` (SSL required, `psycopg2-binary`, connection health checks, SQLite fallback only when `DATABASE_URL` is unset), integrating Mapbox Geocoding/Directions, Open-Meteo Forecast API, `risk_engine`, `recommendations`, departure advisor, and `simulations`.
+**Current Scope (Phase 11 – Risk Hotspot Intelligence & Weather Data Confidence):**
+- React.js + Vite + Tailwind CSS + **Leaflet + OpenStreetMap** interactive map with route planning, Open-Meteo checkpoint weather, load-sensitive risk scoring, route recommendations, interactive 0–48h forecast slider + heatmap, Smart Departure Time Advisor (`0h`–`+12h`), What-If Simulation Engine (`simulations`), and **Risk Hotspot Intelligence & Weather Data Confidence** overlays.
+- Django + Django REST Framework backend connected to **Neon PostgreSQL** via `DATABASE_URL` (SSL required, `psycopg2-binary`, connection health checks, SQLite fallback only when `DATABASE_URL` is unset), integrating Mapbox Geocoding/Directions, Open-Meteo Forecast API, `risk_engine` (with hotspot clustering), `weather` (with independent data confidence engine), `recommendations`, departure advisor, and `simulations`.
 - *Decision-Support Disclaimer:* WeatherRoute AI provides weather-based decision-support suggestions and is **not** a guarantee of road safety, truck-legal routing, or a replacement for official DOT advisories, road restrictions, vehicle safety procedures, or professional driver judgment.
-- *Scheduled for later phases:* risk hotspot intelligence, authentication, and saved route history.
+- *Scheduled for later phases:* authentication and saved route history.
 
 ---
 
@@ -419,6 +419,27 @@ python manage.py showmigrations
 cd backend
 python manage.py check --database default
 ```
+
+---
+
+## Risk Hotspot Intelligence & Weather Data Confidence (Phase 11)
+
+> **Important Assumptions & Limitations:**
+> - Risk hotspots are derived strictly from **sampled weather checkpoints** along the route corridor, **not** live roadside sensors, RWIS stations, or pavement cameras.
+> - Weather-data confidence measures data availability, field completeness, timestamp alignment, and forecast freshness—it is **not** a guarantee of meteorological forecast accuracy or road safety.
+> - All risk scores remain deterministic **heuristic** assessments and do **not** replace official DOT advisories, weather service warnings, road restrictions, or professional driver judgment.
+
+- **Risk Hotspot Identification (`backend/risk_engine/services/hotspot_service.py`):**
+  - Deduplicates and sorts checkpoints by route distance, evaluates Phase 4 risk assessments, keeps isolated `HIGH` or `SEVERE` checkpoints (a single severe checkpoint never disappears), and groups contiguous `HIGH`/`SEVERE` checkpoints separated by `<= 55.0` route miles (configurable via `WEATHERROUTE_HOTSPOT_CONFIG`).
+  - Outputs ordered hotspot clusters with `severity` (`HIGH` or `SEVERE`), `start_distance_miles`, `end_distance_miles`, `affected_distance_miles` (when `>= 2` checkpoints span a segment; `null` for point hotspots), `peak_risk_score`, actual peak checkpoint coordinates, `checkpoint_ids`, contributing weather factors/metrics, and deterministic explanations. Unknown (`UNKNOWN`) checkpoints are tracked explicitly and never treated as low-risk breaks.
+- **Weather Data Confidence Engine (`backend/weather/services/confidence_service.py`):**
+  - Completely independent from Phase 4 risk severity (a severe storm forecast with complete, well-aligned, fresh data achieves **HIGH** confidence).
+  - Weighted scoring across **Field Completeness** (`45%`), **ETA Time Alignment** (`35%`), and **Forecast Freshness** (`20%`), with bands: `80–100` (**HIGH**), `50–79` (**MODERATE**), `1–49` (**LOW**), and no usable data / invalid coordinates (**UNAVAILABLE**).
+  - Missing fetch timestamps (`fetched_at`) are marked `UNKNOWN` freshness (never assumed fresh) and apply an uncertainty penalty rather than inflating confidence; stale records (`> 24h` old) are distinguished from unavailable forecasts; simulated overrides apply a transparent deduction and are labeled `SIMULATED`.
+- **New API Endpoints:**
+  - `POST /api/risk/hotspots/` — Accepts `{ "route_id", "checkpoints": [...], "load_profile", "max_grouping_gap_miles" }` and returns `hotspots[]` and `hotspot_summary`.
+  - `POST /api/weather/data-confidence/` — Accepts `{ "route_id", "checkpoints": [...], "reference_datetime" }` and returns `overall_confidence_score`, `overall_confidence_level`, `insufficient_data`, `top_reduction_reasons`, `data_quality_summary`, and per-checkpoint `checkpoints[]`.
+  - Hotspot and confidence summaries are also embedded directly in `/api/risk/assess-route/`, `/api/weather/route-checkpoints/`, `/api/weather/route-forecast/` (`hourly_intelligence`), `/api/recommendations/evaluate/`, `/api/departure-advisor/evaluate/`, and `/api/simulations/what-if/` (strictly isolated per scenario/baseline).
 
 ---
 

@@ -78,6 +78,7 @@ export function extractForecastSliceAtHour(routeForecastData, hourOffset = 0) {
         forecast_time: slot?.forecast_time || weather?.forecast_time || null,
         weather,
         risk_assessment: riskAssessment,
+        data_confidence: slot?.data_confidence || null,
         risk_level: riskLevel,
         marker_colors: getCheckpointRiskColor(riskLevel),
       };

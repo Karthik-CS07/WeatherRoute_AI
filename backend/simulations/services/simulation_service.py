@@ -233,6 +233,9 @@ def _evaluate_route_snapshot(
         'duration_minutes': round(_extract_duration_seconds(route_data, route_id) / 60.0, 2),
         'geometry': deepcopy(route_data['geometry']),
         'route_summary': risk_result['route_summary'],
+        'hotspots': risk_result['hotspots'],
+        'hotspot_summary': risk_result['hotspot_summary'],
+        'weather_confidence': risk_result['weather_confidence'],
         'checkpoints': enriched_checkpoints,
     }
 

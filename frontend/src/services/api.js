@@ -222,3 +222,43 @@ export function runWhatIfSimulation({
     }),
   });
 }
+
+/**
+ * Identifies concentrated HIGH/SEVERE weather-risk hotspots for a route:
+ * POST /api/risk/hotspots/
+ */
+export function analyzeRiskHotspots({
+  routeId,
+  checkpoints,
+  loadProfile,
+  maxGroupingGapMiles,
+}) {
+  return apiRequest('/risk/hotspots/', {
+    method: 'POST',
+    body: JSON.stringify({
+      route_id: routeId,
+      checkpoints,
+      ...(loadProfile ? { load_profile: loadProfile } : {}),
+      ...(maxGroupingGapMiles ? { max_grouping_gap_miles: maxGroupingGapMiles } : {}),
+    }),
+  });
+}
+
+/**
+ * Evaluates independent weather-data reliability/completeness for route checkpoints:
+ * POST /api/weather/data-confidence/
+ */
+export function evaluateWeatherDataConfidence({
+  routeId,
+  checkpoints,
+  referenceDatetime,
+}) {
+  return apiRequest('/weather/data-confidence/', {
+    method: 'POST',
+    body: JSON.stringify({
+      route_id: routeId,
+      checkpoints,
+      ...(referenceDatetime ? { reference_datetime: referenceDatetime } : {}),
+    }),
+  });
+}

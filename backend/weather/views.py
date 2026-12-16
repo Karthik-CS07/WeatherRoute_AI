@@ -13,7 +13,9 @@ from weather.serializers import (
     CoordinateForecastQuerySerializer,
     RouteCheckpointsRequestSerializer,
     RouteForecastRequestSerializer,
+    WeatherConfidenceRequestSerializer,
 )
+from weather.services.confidence_service import assess_route_weather_confidence
 from weather.services.open_meteo_service import fetch_hourly_forecast
 from weather.services.route_forecast_service import generate_route_forecast_window
 from weather.services.weather_checkpoint_service import generate_route_checkpoints
@@ -143,19 +145,31 @@ class RouteCheckpointsWeatherView(APIView):
                 error_code=primary_err.error_code,
             )
 
+        confidence_report = assess_route_weather_confidence(
+            route_id=route_id,
+            checkpoints=enriched_checkpoints,
+            require_coordinates=True,
+        )
+        conf_by_id = {c['checkpoint_id']: c for c in confidence_report['checkpoints']}
+        enriched_with_confidence = [
+            {**cp, 'data_confidence': conf_by_id.get(cp['checkpoint_id'])}
+            for cp in enriched_checkpoints
+        ]
+
         return Response(
             {
                 'status': 'success',
                 'message': 'Weather checkpoints generated successfully',
                 'route_id': route_id,
                 'spacing_miles': checkpoint_result['spacing_miles'],
-                'checkpoint_count': len(enriched_checkpoints),
+                'checkpoint_count': len(enriched_with_confidence),
                 'summary': {
                     'available_count': available_count,
                     'partial_count': partial_count,
                     'unavailable_count': unavailable_count,
                 },
-                'checkpoints': enriched_checkpoints,
+                'weather_confidence': confidence_report,
+                'checkpoints': enriched_with_confidence,
             },
             status=status.HTTP_200_OK,
         )
@@ -253,6 +267,52 @@ class RouteForecastView(APIView):
                 'status': 'success',
                 'message': '0-48 hour route forecast retrieved successfully.',
                 **forecast_data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class WeatherDataConfidenceView(APIView):
+    """POST /api/weather/data-confidence/"""
+
+    def post(self, request):
+        serializer = WeatherConfidenceRequestSerializer(data=request.data)
+        if not serializer.is_valid():
+            return _error_response(
+                _first_serializer_error(serializer.errors),
+                status.HTTP_400_BAD_REQUEST,
+                error_code='validation_error',
+                details=serializer.errors,
+            )
+
+        data = serializer.validated_data
+        try:
+            confidence_report = assess_route_weather_confidence(
+                route_id=data.get('route_id') or 'route_1',
+                checkpoints=data['checkpoints'],
+                reference_time=data.get('reference_datetime'),
+                require_coordinates=True,
+            )
+        except WeatherError as exc:
+            return _error_response(
+                exc.message,
+                exc.status_code,
+                error_code=exc.error_code,
+                details=exc.details,
+            )
+        except Exception:
+            logger.exception('Unexpected error evaluating weather data confidence.')
+            return _error_response(
+                'An unexpected error occurred while evaluating weather data confidence.',
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                error_code='internal_error',
+            )
+
+        return Response(
+            {
+                'status': 'success',
+                'message': 'Weather data confidence evaluation completed.',
+                **confidence_report,
             },
             status=status.HTTP_200_OK,
         )

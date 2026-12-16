@@ -3,6 +3,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
 import { buildHeatmapSegments } from '../utils/forecastUtils';
+import { getHotspotSeverityStyle } from '../utils/intelligenceUtils';
 import {
   buildMapCheckpoints,
   escapeHtml,
@@ -24,6 +25,40 @@ function createEndpointIcon(letter, bgClass) {
     iconAnchor: [13, 13],
     popupAnchor: [0, -14],
   });
+}
+
+function createHotspotIcon(hotspot, isSelected) {
+  const style = getHotspotSeverityStyle(hotspot.severity);
+  const letter = hotspot.severity === 'SEVERE' ? 'S' : 'H';
+  const size = isSelected ? 28 : 24;
+  const ring = isSelected ? 'box-shadow:0 0 0 3px #38bdf8,0 2px 10px rgba(0,0,0,0.65);' : 'box-shadow:0 2px 8px rgba(0,0,0,0.6);';
+  return L.divIcon({
+    className: 'wr-hotspot-icon',
+    html: `<div style="width:${size}px;height:${size}px;border-radius:6px;transform:rotate(45deg);display:flex;align-items:center;justify-content:center;background:${style.markerBg};border:2px solid ${style.markerBorder};${ring}"><span style="transform:rotate(-45deg);font-weight:800;font-size:11px;color:#ffffff;">${letter}</span></div>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+    popupAnchor: [0, -14],
+  });
+}
+
+function buildHotspotPopupHtml(hotspot) {
+  const drivers = (hotspot.contributing_factors || [])
+    .slice(0, 3)
+    .map((f) => `${escapeHtml(f.label)}: <strong>${f.peak_score}/100</strong>`)
+    .join('<br/>');
+  const distText =
+    hotspot.start_distance_miles === hotspot.end_distance_miles
+      ? `${hotspot.start_distance_miles} mi`
+      : `${hotspot.start_distance_miles}–${hotspot.end_distance_miles} mi`;
+
+  return `
+    <div style="font-size:12px;line-height:1.45;min-width:210px;">
+      <div style="font-weight:700;color:#ffffff;">Hotspot #${hotspot.hotspot_order} · ${escapeHtml(hotspot.severity)}</div>
+      <div style="color:#cbd5e1;margin-top:2px;">Range: <strong>${escapeHtml(distText)}</strong> · Peak Risk: <strong>${hotspot.peak_risk_score}/100</strong></div>
+      <div style="font-size:11px;color:#94a3b8;margin-top:2px;">Checkpoints: ${escapeHtml((hotspot.checkpoint_ids || []).join(', '))}</div>
+      ${drivers ? `<div style="margin-top:4px;color:#fed7aa;font-size:11px;">${drivers}</div>` : ''}
+    </div>
+  `;
 }
 
 function buildCheckpointPopupHtml(cp) {
@@ -69,6 +104,9 @@ export default function RouteMap({
   simulationCheckpoints = null,
   viewMode = 'eta',
   heatmapEnabled = true,
+  hotspots = [],
+  selectedHotspotId = null,
+  onSelectHotspot = null,
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
@@ -76,15 +114,19 @@ export default function RouteMap({
   const routesLayerRef = useRef(null);
   const endpointsLayerRef = useRef(null);
   const checkpointsLayerRef = useRef(null);
+  const hotspotsLayerRef = useRef(null);
   const checkpointMarkersRef = useRef({});
+  const hotspotMarkersRef = useRef({});
   const boundsByRouteRef = useRef({});
   const allBoundsRef = useRef(null);
   const onSelectRouteRef = useRef(onSelectRoute);
   const onSelectCheckpointRef = useRef(onSelectCheckpoint);
+  const onSelectHotspotRef = useRef(onSelectHotspot);
 
   const [tileStatus, setTileStatus] = useState('loading'); // 'loading' | 'ready' | 'error'
   const [showCheckpoints, setShowCheckpoints] = useState(true);
   const [showAlternatives, setShowAlternatives] = useState(true);
+  const [showHotspots, setShowHotspots] = useState(true);
 
   useEffect(() => {
     onSelectRouteRef.current = onSelectRoute;
@@ -93,6 +135,10 @@ export default function RouteMap({
   useEffect(() => {
     onSelectCheckpointRef.current = onSelectCheckpoint;
   }, [onSelectCheckpoint]);
+
+  useEffect(() => {
+    onSelectHotspotRef.current = onSelectHotspot;
+  }, [onSelectHotspot]);
 
   const preferredRouteId = recommendationData?.recommended_route_id || null;
 
@@ -159,6 +205,7 @@ export default function RouteMap({
     routesLayerRef.current = L.layerGroup().addTo(map);
     endpointsLayerRef.current = L.layerGroup().addTo(map);
     checkpointsLayerRef.current = L.layerGroup().addTo(map);
+    hotspotsLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
     return () => {
@@ -168,6 +215,7 @@ export default function RouteMap({
       routesLayerRef.current = null;
       endpointsLayerRef.current = null;
       checkpointsLayerRef.current = null;
+      hotspotsLayerRef.current = null;
     };
   }, []);
 
@@ -383,6 +431,74 @@ export default function RouteMap({
     }
   }, [mapCheckpoints, showCheckpoints, selectedCheckpointId]);
 
+  // Render dedicated HIGH / SEVERE risk hotspot markers and corridor spans.
+  useEffect(() => {
+    const hotspotsLayer = hotspotsLayerRef.current;
+    if (!hotspotsLayer) {
+      return;
+    }
+
+    hotspotsLayer.clearLayers();
+    hotspotMarkersRef.current = {};
+
+    if (!showHotspots || !Array.isArray(hotspots) || hotspots.length === 0) {
+      return;
+    }
+
+    for (const hotspot of hotspots) {
+      const style = getHotspotSeverityStyle(hotspot.severity);
+      const isSelected = hotspot.hotspot_id === selectedHotspotId;
+
+      const spanLatLngs = (hotspot.coordinates || [])
+        .filter((c) => isValidLatLng(c.latitude, c.longitude))
+        .map((c) => [c.latitude, c.longitude]);
+
+      if (spanLatLngs.length >= 2) {
+        L.polyline(spanLatLngs, {
+          color: style.markerBg,
+          weight: isSelected ? 11 : 8,
+          opacity: isSelected ? 0.55 : 0.35,
+          dashArray: '8, 6',
+          interactive: false,
+        }).addTo(hotspotsLayer);
+      }
+
+      if (isValidLatLng(hotspot.peak_latitude, hotspot.peak_longitude)) {
+        const marker = L.marker([hotspot.peak_latitude, hotspot.peak_longitude], {
+          icon: createHotspotIcon(hotspot, isSelected),
+          zIndexOffset: isSelected ? 450 : 320,
+        });
+        marker.bindPopup(buildHotspotPopupHtml(hotspot), { className: 'wr-map-popup' });
+        marker.on('click', () => {
+          onSelectHotspotRef.current?.(hotspot.hotspot_id);
+        });
+        marker.addTo(hotspotsLayer);
+        hotspotMarkersRef.current[hotspot.hotspot_id] = { marker, hotspot, spanLatLngs };
+      }
+    }
+  }, [hotspots, showHotspots, selectedHotspotId]);
+
+  // Pan/zoom map and open popup when user focuses a hotspot from the dashboard panel.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !selectedHotspotId || !showHotspots) {
+      return;
+    }
+    const entry = hotspotMarkersRef.current[selectedHotspotId];
+    if (!entry) {
+      return;
+    }
+    if (entry.spanLatLngs.length >= 2) {
+      const bounds = L.latLngBounds(entry.spanLatLngs);
+      if (bounds.isValid()) {
+        map.fitBounds(bounds, { padding: [50, 50], maxZoom: 10 });
+      }
+    } else {
+      map.panTo([entry.hotspot.peak_latitude, entry.hotspot.peak_longitude]);
+    }
+    entry.marker.openPopup();
+  }, [selectedHotspotId, showHotspots]);
+
   const handleFitSelected = () => {
     const map = mapRef.current;
     const bounds =
@@ -477,6 +593,22 @@ export default function RouteMap({
           >
             {showCheckpoints ? 'Hide Checkpoints' : 'Show Checkpoints'}
           </button>
+          {hotspots.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowHotspots((v) => !v)}
+              aria-pressed={showHotspots}
+              className={`rounded-md border px-2.5 py-1 transition ${
+                showHotspots
+                  ? 'border-orange-500/40 bg-orange-500/15 text-orange-200'
+                  : 'border-slate-700 bg-slate-800 text-slate-400'
+              }`}
+            >
+              {showHotspots
+                ? `Hide Hotspots (${hotspots.length})`
+                : `Show Hotspots (${hotspots.length})`}
+            </button>
+          )}
           {routes.length > 1 && (
             <button
               type="button"

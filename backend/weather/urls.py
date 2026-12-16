@@ -4,6 +4,7 @@ from weather.views import (
     CoordinateForecastView,
     RouteCheckpointsWeatherView,
     RouteForecastView,
+    WeatherDataConfidenceView,
 )
 
 urlpatterns = [
@@ -16,6 +17,11 @@ urlpatterns = [
         'route-forecast/',
         RouteForecastView.as_view(),
         name='weather-route-forecast',
+    ),
+    path(
+        'data-confidence/',
+        WeatherDataConfidenceView.as_view(),
+        name='weather-data-confidence',
     ),
     path(
         'forecast/',

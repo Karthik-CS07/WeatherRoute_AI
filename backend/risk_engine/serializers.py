@@ -73,3 +73,31 @@ class AssessCheckpointRiskRequestSerializer(BaseLoadProfileMixin):
         allow_null=True,
         error_messages={'required': 'weather object is required.'},
     )
+
+
+class HotspotsRequestSerializer(BaseLoadProfileMixin):
+    """Validates POST /api/risk/hotspots/ requests."""
+
+    route_id = serializers.CharField(
+        required=False,
+        allow_null=True,
+        allow_blank=True,
+        max_length=64,
+        default='route_1',
+    )
+    checkpoints = serializers.ListField(
+        child=serializers.DictField(),
+        required=True,
+        allow_empty=False,
+        error_messages={
+            'required': 'checkpoints list is required.',
+            'empty': 'checkpoints must contain at least one checkpoint.',
+        },
+    )
+    max_grouping_gap_miles = serializers.FloatField(
+        required=False,
+        allow_null=True,
+        min_value=1.0,
+        max_value=500.0,
+        default=None,
+    )

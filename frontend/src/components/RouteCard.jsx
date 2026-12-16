@@ -1,5 +1,6 @@
 import { RECOMMENDATION_STATUS_STYLES } from '../utils/constants';
 import { formatDuration, formatEstimatedArrival } from '../utils/formatters';
+import WeatherConfidenceBadge from './WeatherConfidenceBadge';
 
 export default function RouteCard({
   route,
@@ -10,6 +11,7 @@ export default function RouteCard({
   checkpointCount,
   onLoadWeather,
   recommendationInfo,
+  confidenceInfo,
 }) {
   const formattedEta = formatEstimatedArrival(route.estimated_arrival_time);
   const geometryPoints = route.geometry?.coordinates?.length ?? 0;
@@ -47,6 +49,13 @@ export default function RouteCard({
                 >
                   Rank #{recommendationInfo.rank} · {recStyle.label}
                 </span>
+              )}
+              {confidenceInfo && (
+                <WeatherConfidenceBadge
+                  confidenceLevel={confidenceInfo.overall_confidence_level}
+                  confidenceScore={confidenceInfo.overall_confidence_score}
+                  compact
+                />
               )}
             </div>
             <p className="mt-1 font-mono text-xs text-slate-400">ID: {route.route_id}</p>

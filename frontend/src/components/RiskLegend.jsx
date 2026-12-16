@@ -8,7 +8,7 @@ const LEGEND_ITEMS = [
   { key: 'UNKNOWN', label: 'Unknown / Unassessed', color: RISK_MARKER_COLORS.UNKNOWN.fill },
 ];
 
-export default function RiskLegend({ heatmapActive = false }) {
+export default function RiskLegend({ heatmapActive = false, hotspotsActive = false }) {
   return (
     <div
       className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 px-4 py-2.5 text-xs"
@@ -26,6 +26,18 @@ export default function RiskLegend({ heatmapActive = false }) {
             <span>{item.label}</span>
           </span>
         ))}
+        {hotspotsActive && (
+          <span className="inline-flex items-center gap-2 text-slate-300">
+            <span className="inline-flex h-4 w-4 items-center justify-center rounded border border-orange-200 bg-orange-600 text-[9px] font-bold text-white">
+              H
+            </span>
+            High Hotspot
+            <span className="inline-flex h-4 w-4 items-center justify-center rounded border border-red-200 bg-red-600 text-[9px] font-bold text-white">
+              S
+            </span>
+            Severe Hotspot
+          </span>
+        )}
         <span className="inline-flex items-center gap-1.5 text-slate-400 sm:ml-auto">
           <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-[10px] font-bold text-slate-950">
             O
