@@ -1,7 +1,7 @@
 export const APP_INFO = {
   name: 'WeatherRoute AI',
   tagline: 'Intelligent Weather-Aware Truck Routing & Transportation Safety Platform',
-  phase: 'Phase 1 – Foundation & Architecture',
+  phase: 'Phase 2 – Route Generation',
 };
 
 export const PLATFORM_MODULES = [

@@ -1,5 +1,5 @@
 const DEFAULT_API_BASE_URL = 'http://127.0.0.1:8000/api';
-const REQUEST_TIMEOUT_MS = 8000;
+const DEFAULT_TIMEOUT_MS = 15000;
 
 /**
  * Normalized base URL for all Django REST API requests.
@@ -13,21 +13,22 @@ export const API_BASE_URL = (
  * Handles timeouts, non-OK responses, and invalid JSON gracefully.
  */
 export async function apiRequest(endpoint, options = {}) {
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, ...fetchOptions } = options;
   const normalizedPath = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   const url = `${API_BASE_URL}${normalizedPath}`;
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const response = await fetch(url, {
       headers: {
         Accept: 'application/json',
-        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-        ...options.headers,
+        ...(fetchOptions.body ? { 'Content-Type': 'application/json' } : {}),
+        ...fetchOptions.headers,
       },
-      ...options,
-      signal: options.signal ?? controller.signal,
+      ...fetchOptions,
+      signal: fetchOptions.signal ?? controller.signal,
     });
 
     const contentType = response.headers.get('content-type') || '';
@@ -60,5 +61,29 @@ export async function apiRequest(endpoint, options = {}) {
  * Queries the Django health-check endpoint: GET /api/health/
  */
 export function fetchBackendHealth() {
-  return apiRequest('/health/', { method: 'GET' });
+  return apiRequest('/health/', { method: 'GET', timeoutMs: 8000 });
+}
+
+/**
+ * Resolves a location name via Django Mapbox geocoding endpoint: GET /api/routing/geocode/
+ */
+export function geocodeLocation(query) {
+  const params = new URLSearchParams({ query });
+  return apiRequest(`/routing/geocode/?${params.toString()}`, { method: 'GET' });
+}
+
+/**
+ * Generates up to three alternative driving routes via Django: POST /api/routing/routes/
+ */
+export function generateRoutes({ origin, destination, departureDatetime }) {
+  const body = {
+    origin,
+    destination,
+    ...(departureDatetime ? { departure_datetime: departureDatetime } : {}),
+  };
+
+  return apiRequest('/routing/routes/', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
 }

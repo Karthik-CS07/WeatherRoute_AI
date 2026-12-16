@@ -161,3 +161,10 @@ CORS_ALLOWED_ORIGINS = _parse_csv_env(
     'CORS_ALLOWED_ORIGINS',
     'http://localhost:5173',
 )
+
+
+# Mapbox API configuration (server-side only; never expose to frontend)
+
+MAPBOX_ACCESS_TOKEN = os.getenv('MAPBOX_ACCESS_TOKEN', '').strip()
+MAPBOX_REQUEST_TIMEOUT_SECONDS = int(os.getenv('MAPBOX_REQUEST_TIMEOUT_SECONDS', '10'))
+

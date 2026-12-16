@@ -1,7 +1,12 @@
 import ConnectionStatusCard from '../components/ConnectionStatusCard';
+import RouteComparisonGrid from '../components/RouteComparisonGrid';
+import RoutePlannerForm from '../components/RoutePlannerForm';
+import { useRoutePlanner } from '../hooks/useRoutePlanner';
 import { APP_INFO, PLATFORM_MODULES } from '../utils/constants';
 
 export default function DashboardPage({ health }) {
+  const planner = useRoutePlanner();
+
   return (
     <main className="mx-auto max-w-6xl space-y-8 px-6 py-10">
       <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-8">
@@ -13,11 +18,27 @@ export default function DashboardPage({ health }) {
         </h2>
         <p className="mt-3 max-w-3xl text-sm leading-relaxed text-slate-300">
           WeatherRoute AI is an intelligent weather-aware truck routing and transportation
-          safety platform. Phase 1 establishes the core React + Vite + Tailwind frontend,
-          the modular Django REST Framework backend, environment configuration, and live
-          service health monitoring.
+          safety platform. Phase 2 integrates Mapbox Geocoding and Directions on the Django
+          backend to generate up to three genuine driving route alternatives with distance,
+          duration, and preliminary ETA estimates.
         </p>
       </section>
+
+      <RoutePlannerForm
+        origin={planner.origin}
+        onOriginChange={planner.setOrigin}
+        destination={planner.destination}
+        onDestinationChange={planner.setDestination}
+        departureInput={planner.departureInput}
+        onDepartureChange={planner.setDepartureInput}
+        validationError={planner.validationError}
+        apiError={planner.apiError}
+        isLoading={planner.isLoading}
+        onSubmit={planner.submitRouteSearch}
+        onReset={planner.resetForm}
+      />
+
+      <RouteComparisonGrid result={planner.result} />
 
       <ConnectionStatusCard
         status={health.status}
@@ -30,10 +51,10 @@ export default function DashboardPage({ health }) {
       <section className="space-y-4">
         <div>
           <h3 className="text-lg font-semibold text-white">
-            Planned Architecture Modules
+            Platform Architecture Modules
           </h3>
           <p className="text-sm text-slate-400">
-            Backend Django applications scaffolded for upcoming implementation phases.
+            Backend Django applications supporting current and upcoming phases.
           </p>
         </div>
 
