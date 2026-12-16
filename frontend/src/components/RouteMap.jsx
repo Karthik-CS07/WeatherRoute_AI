@@ -65,6 +65,7 @@ export default function RouteMap({
   selectedCheckpointId,
   onSelectCheckpoint,
   exploratoryCheckpoints = null,
+  scenarioCheckpoints = null,
   viewMode = 'eta',
   heatmapEnabled = true,
 }) {
@@ -119,11 +120,14 @@ export default function RouteMap({
   );
 
   const mapCheckpoints = useMemo(() => {
+    if (viewMode === 'scenario' && Array.isArray(scenarioCheckpoints)) {
+      return scenarioCheckpoints;
+    }
     if (viewMode === 'exploratory' && Array.isArray(exploratoryCheckpoints)) {
       return exploratoryCheckpoints;
     }
     return etaCheckpoints;
-  }, [viewMode, exploratoryCheckpoints, etaCheckpoints]);
+  }, [viewMode, scenarioCheckpoints, exploratoryCheckpoints, etaCheckpoints]);
 
   // Initialize Leaflet map once and clean up strictly on unmount.
   useEffect(() => {

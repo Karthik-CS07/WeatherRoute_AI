@@ -13,6 +13,7 @@ export default function CheckpointDetailPanel({
   routeName,
   viewMode = 'eta',
   selectedHourOffset = 0,
+  scenarioLabel = null,
   onClose,
 }) {
   if (!checkpoint) {
@@ -23,8 +24,8 @@ export default function CheckpointDetailPanel({
       >
         <p className="font-semibold text-slate-200">Checkpoint Inspector</p>
         <p className="mt-1.5 leading-relaxed">
-          Load weather checkpoints or the 0–48h forecast window, then click any checkpoint
-          marker on the map to inspect its forecast, weather availability, and risk breakdown.
+          Load weather checkpoints, the 0–48h forecast window, or departure scenarios, then
+          click any checkpoint marker on the map to inspect its forecast and risk breakdown.
         </p>
       </aside>
     );
@@ -36,6 +37,7 @@ export default function CheckpointDetailPanel({
   const riskStyle = RISK_LEVEL_STYLES[riskLevel] || RISK_LEVEL_STYLES.UNKNOWN;
   const isWeatherAvailable = Boolean(weather.available);
   const isExploratory = viewMode === 'exploratory';
+  const isScenario = viewMode === 'scenario';
   const displayedForecastTime =
     checkpoint.forecast_time || weather.forecast_time || null;
 
@@ -83,18 +85,24 @@ export default function CheckpointDetailPanel({
         <div>
           <span
             className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${
-              isExploratory
-                ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
-                : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+              isScenario
+                ? 'border-violet-500/40 bg-violet-500/15 text-violet-300'
+                : isExploratory
+                  ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
+                  : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
             }`}
           >
-            {isExploratory
-              ? `Exploratory Forecast (+${selectedHourOffset}h)`
-              : 'Original ETA-Based Assessment'}
+            {isScenario
+              ? `Departure Scenario (${scenarioLabel || 'Shifted ETA'})`
+              : isExploratory
+                ? `Exploratory Forecast (+${selectedHourOffset}h)`
+                : 'Original ETA-Based Assessment'}
           </span>
         </div>
         <p>
-          <span className="text-slate-400">Est. Truck Arrival (ETA):</span>{' '}
+          <span className="text-slate-400">
+            {isScenario ? 'Scenario Arrival (ETA):' : 'Est. Truck Arrival (ETA):'}
+          </span>{' '}
           <span className="font-medium text-white">
             {checkpoint.estimated_arrival_time
               ? formatEstimatedArrival(checkpoint.estimated_arrival_time)

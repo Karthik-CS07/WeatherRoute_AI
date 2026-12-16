@@ -6,11 +6,11 @@
 
 WeatherRoute AI is a full-stack transportation safety platform designed to evaluate weather hazards along commercial truck routes and support safer routing and dispatch decisions.
 
-**Current Scope (Phase 7 – Weather Heatmap and 0–48 Hour Forecast Slider):**
-- React.js + Vite + Tailwind CSS + **Leaflet + OpenStreetMap** interactive map with an interactive **0–48 Hour Forecast Slider**, **Checkpoint Weather Heatmap** (toggleable), **Forecast Hour Summary**, and **ETA-Based vs Exploratory Forecast** inspection.
-- Django + Django REST Framework backend integrating Mapbox Geocoding/Directions, Open-Meteo Forecast API (cached 0–48h window + ETA matching), deterministic risk scoring (`risk_engine`), and priority-based route recommendation & exposure comparison (`recommendations`).
-- *Decision-Support Disclaimer:* WeatherRoute AI provides weather-based decision-support suggestions and is **not** a guarantee of road safety or a replacement for official DOT advisories, road restrictions, vehicle safety procedures, or professional driver judgment.
-- *Scheduled for later phases:* departure-time optimization and what-if scenario simulations (`simulations`).
+**Current Scope (Phase 8 – Smart Departure Time Advisor):**
+- React.js + Vite + Tailwind CSS + **Leaflet + OpenStreetMap** interactive map with route planning, Open-Meteo checkpoint weather, load-sensitive risk scoring, route recommendations, interactive 0–48h forecast slider + heatmap, and **Smart Departure Time Advisor** comparing `0h`, `+1h`, `+2h`, `+4h`, `+6h`, and `+12h` departure offsets.
+- Django + Django REST Framework backend integrating Mapbox Geocoding/Directions, Open-Meteo Forecast API (with Django caching), deterministic risk scoring (`risk_engine`), route recommendations (`recommendations`), and departure scenario evaluation (`POST /api/departure-advisor/evaluate/`).
+- *Decision-Support Disclaimer:* WeatherRoute AI provides weather-based decision-support suggestions and is **not** a guarantee of road safety, truck-legal routing, or a replacement for official DOT advisories, road restrictions, vehicle safety procedures, or professional driver judgment.
+- *Scheduled for later phases:* what-if scenario simulations (`simulations`) and risk hotspot intelligence.
 
 ---
 
@@ -330,6 +330,34 @@ Frontend runs at `http://localhost:5173`.
 - **ETA-Based vs. Exploratory Forecast Modes:**
   - **Original ETA-Based Assessment (Phases 3–5):** Evaluates weather at each checkpoint's proportional truck arrival time (`departure_datetime + elapsed_travel_time`) and powers Phase 5 route recommendations.
   - **Exploratory 0–48h Forecast View (Phase 7):** Lets dispatchers scrub across `+0h` to `+48h` (with `0h`, `12h`, `24h`, `36h`, `48h` markers, Prev/Next/Reset controls, Forecast Summary, and toggleable Heatmap) without altering original ETA records or Phase 5 recommendations.
+
+---
+
+## Smart Departure Time Advisor (Phase 8)
+
+- **Methodology:** Evaluates configurable non-cumulative departure offsets (`[0, 1, 2, 4, 6, 12]` hours from the user's base `departure_datetime` while preserving timezone) across all genuine route alternatives.
+- **Pipeline per Scenario:**
+  1. Recomputes proportional checkpoint arrival times for the shifted departure time.
+  2. Matches cached Open-Meteo hourly forecasts to each shifted checkpoint ETA.
+  3. Calls Phase 4's `risk_engine` with the active vehicle/load profile.
+  4. Computes Phase 5 distance-weighted exposure miles (`severe`, `high`, `moderate`, `low`, `unknown`) without double-counting segments.
+  5. Ranks scenarios deterministically by sufficient weather coverage (`>= 50%`), lowest severe exposure, lowest high exposure, lowest overall risk exposure index, lowest unknown exposure, lowest average risk score, travel duration, and earliest departure offset.
+- **Recommendation Statuses:** `RECOMMENDED`, `CONDITIONAL`, or `NO_RECOMMENDATION` (returned whenever all scenarios lack minimum forecast coverage; missing weather data is never treated as zero risk).
+- **Known Limitations:** Bounded by Open-Meteo's ~7-day forecast horizon; scenarios extending past available hourly timestamps are marked `UNAVAILABLE` without fabricated forecasts. Does not account for hours-of-service (HOS) regulations, dock appointment windows, or live traffic.
+
+### 9. Evaluate Departure Time Scenarios
+- **Method & Path:** `POST /api/departure-advisor/evaluate/`
+- **Request Body:**
+```json
+{
+  "routes": [ { "route_id": "route_1", "route_name": "Route A", "distance_miles": 241.76, "duration_seconds": 13076.89, "geometry": { "type": "LineString", "coordinates": [...] } } ],
+  "checkpoints_by_route": { "route_1": [...] },
+  "departure_datetime": "2026-12-17T08:00:00-06:00",
+  "load_profile": "STANDARD_TRUCK",
+  "scenario_offsets": [0, 1, 2, 4, 6, 12]
+}
+```
+- **Success Response (`200 OK`):** Returns `recommended_scenario_id`, `recommendation_status`, `recommendation_explanation`, `benefits`, `trade_offs`, `unavailable_notes`, `disclaimer`, and `scenarios[]` with per-route risk scores, exposure miles, and `checkpoint_assessments[]`.
 
 ---
 

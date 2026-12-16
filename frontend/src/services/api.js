@@ -166,3 +166,27 @@ export function fetchRouteForecastWindow({
     }),
   });
 }
+
+/**
+ * Evaluates departure-time scenarios across route alternatives:
+ * POST /api/departure-advisor/evaluate/
+ */
+export function evaluateDepartureAdvisor({
+  routes,
+  checkpointsByRoute,
+  departureDatetime,
+  loadProfile,
+  scenarioOffsets,
+}) {
+  return apiRequest('/departure-advisor/evaluate/', {
+    method: 'POST',
+    timeoutMs: 45000,
+    body: JSON.stringify({
+      routes,
+      ...(checkpointsByRoute ? { checkpoints_by_route: checkpointsByRoute } : {}),
+      departure_datetime: departureDatetime,
+      ...(loadProfile ? { load_profile: loadProfile } : {}),
+      ...(scenarioOffsets ? { scenario_offsets: scenarioOffsets } : {}),
+    }),
+  });
+}

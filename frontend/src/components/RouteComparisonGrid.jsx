@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import CheckpointDetailPanel from './CheckpointDetailPanel';
+import DepartureAdvisorPanel from './DepartureAdvisorPanel';
 import ForecastSlider from './ForecastSlider';
 import ForecastSummaryPanel from './ForecastSummaryPanel';
 import RecommendationPanel from './RecommendationPanel';
@@ -9,6 +10,11 @@ import RiskLegend from './RiskLegend';
 import RouteCard from './RouteCard';
 import RouteMap from './RouteMap';
 import WeatherCheckpointsPanel from './WeatherCheckpointsPanel';
+import {
+  buildScenarioMapCheckpoints,
+  getScenarioRouteResult,
+  getSelectedScenario,
+} from '../utils/departureUtils';
 import {
   computeForecastSummary,
   extractForecastSliceAtHour,
@@ -29,6 +35,8 @@ export default function RouteComparisonGrid({
   recommendationState,
   onEvaluateRecommendations,
   forecastState,
+  departureAdvisorState,
+  onEvaluateDepartureTimes,
 }) {
   const [selectedCheckpointId, setSelectedCheckpointId] = useState(null);
 
@@ -102,10 +110,41 @@ export default function RouteComparisonGrid({
     [selectedWeatherState, selectedRiskState]
   );
 
+  const selectedDepartureScenario = useMemo(
+    () =>
+      getSelectedScenario(
+        departureAdvisorState?.data,
+        departureAdvisorState?.selectedScenarioId
+      ),
+    [departureAdvisorState]
+  );
+
+  const scenarioRouteResult = useMemo(
+    () => getScenarioRouteResult(selectedDepartureScenario, activeRouteId),
+    [selectedDepartureScenario, activeRouteId]
+  );
+
+  const scenarioMapCheckpoints = useMemo(
+    () => buildScenarioMapCheckpoints(scenarioRouteResult),
+    [scenarioRouteResult]
+  );
+
+  const isScenarioMapMode = Boolean(
+    departureAdvisorState?.scenarioViewActive && scenarioRouteResult
+  );
+
+  const activeMapViewMode = isScenarioMapMode
+    ? 'scenario'
+    : viewMode === 'exploratory' && activeForecastData
+      ? 'exploratory'
+      : 'eta';
+
   const activeMapCheckpoints =
-    viewMode === 'exploratory' && activeForecastData
-      ? exploratoryCheckpoints
-      : etaMapCheckpoints;
+    activeMapViewMode === 'scenario'
+      ? scenarioMapCheckpoints
+      : activeMapViewMode === 'exploratory'
+        ? exploratoryCheckpoints
+        : etaMapCheckpoints;
 
   const selectedCheckpoint =
     activeMapCheckpoints.find((cp) => cp.checkpoint_id === selectedCheckpointId) || null;
@@ -184,30 +223,44 @@ export default function RouteComparisonGrid({
         routeName={selectedRoute?.route_name || 'Route'}
         horizonHours={activeForecastData?.horizon_hours ?? 48}
         selectedHourOffset={selectedHourOffset}
-        onHourChange={(hour) => forecastState?.setSelectedHourOffset(hour)}
+        onHourChange={(hour) => {
+          departureAdvisorState?.exitScenarioView();
+          forecastState?.setSelectedHourOffset(hour);
+        }}
         selectedForecastTime={selectedHourMeta?.forecast_time || null}
         isLoaded={Boolean(activeForecastData)}
         isLoading={isForecastLoading}
         error={forecastError}
-        viewMode={activeForecastData ? viewMode : 'eta'}
-        onViewModeChange={(mode) => forecastState?.setViewMode(mode)}
+        viewMode={
+          isScenarioMapMode
+            ? 'eta'
+            : activeForecastData
+              ? viewMode
+              : 'eta'
+        }
+        onViewModeChange={(mode) => {
+          departureAdvisorState?.exitScenarioView();
+          forecastState?.setViewMode(mode);
+        }}
         heatmapEnabled={heatmapEnabled}
         onToggleHeatmap={() => forecastState?.setHeatmapEnabled((v) => !v)}
-        onLoadForecast={() =>
-          selectedRoute &&
-          forecastState?.loadForecastWindow({
-            route: selectedRoute,
-            existingWeatherData: selectedWeatherState?.data,
-            departureDatetime,
-            loadProfile,
-            onWeatherLoaded,
-            switchToExploratory: true,
-          })
-        }
+        onLoadForecast={() => {
+          departureAdvisorState?.exitScenarioView();
+          if (selectedRoute) {
+            forecastState?.loadForecastWindow({
+              route: selectedRoute,
+              existingWeatherData: selectedWeatherState?.data,
+              departureDatetime,
+              loadProfile,
+              onWeatherLoaded,
+              switchToExploratory: true,
+            });
+          }
+        }}
         loadProfile={loadProfile}
       />
 
-      {viewMode === 'exploratory' && (
+      {activeMapViewMode === 'exploratory' && (
         <ForecastSummaryPanel
           summary={forecastSummary}
           routeName={selectedRoute?.route_name || 'Route'}
@@ -233,13 +286,12 @@ export default function RouteComparisonGrid({
               selectedCheckpointId={selectedCheckpointId}
               onSelectCheckpoint={(cp) => setSelectedCheckpointId(cp.checkpoint_id)}
               exploratoryCheckpoints={activeForecastData ? exploratoryCheckpoints : null}
-              viewMode={activeForecastData ? viewMode : 'eta'}
+              scenarioCheckpoints={isScenarioMapMode ? scenarioMapCheckpoints : null}
+              viewMode={activeMapViewMode}
               heatmapEnabled={heatmapEnabled}
             />
             <RiskLegend
-              heatmapActive={
-                Boolean(activeForecastData) && viewMode === 'exploratory' && heatmapEnabled
-              }
+              heatmapActive={activeMapViewMode === 'exploratory' && heatmapEnabled}
             />
           </div>
 
@@ -247,8 +299,9 @@ export default function RouteComparisonGrid({
             <CheckpointDetailPanel
               checkpoint={selectedCheckpoint}
               routeName={selectedRoute?.route_name || 'Route'}
-              viewMode={activeForecastData ? viewMode : 'eta'}
+              viewMode={activeMapViewMode}
               selectedHourOffset={selectedHourOffset}
+              scenarioLabel={selectedDepartureScenario?.display_label || null}
               onClose={selectedCheckpoint ? () => setSelectedCheckpointId(null) : null}
             />
           </div>
@@ -284,6 +337,23 @@ export default function RouteComparisonGrid({
         onLoadProfileChange={onLoadProfileChange}
         recommendationState={recommendationState}
         onEvaluate={onEvaluateRecommendations}
+      />
+
+      <DepartureAdvisorPanel
+        routes={routes}
+        departureDatetime={departureDatetime}
+        loadProfile={loadProfile}
+        advisorState={departureAdvisorState}
+        activeRouteId={activeRouteId}
+        onEvaluate={onEvaluateDepartureTimes}
+        onSelectScenario={(scenarioId) =>
+          departureAdvisorState?.selectScenario(scenarioId)
+        }
+        onExitScenarioView={() => {
+          departureAdvisorState?.exitScenarioView();
+          forecastState?.setViewMode('eta');
+        }}
+        onSelectRoute={onSelectRoute}
       />
 
       <RiskAssessmentPanel

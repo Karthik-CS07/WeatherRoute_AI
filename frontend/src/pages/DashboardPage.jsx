@@ -1,6 +1,7 @@
 import ConnectionStatusCard from '../components/ConnectionStatusCard';
 import RouteComparisonGrid from '../components/RouteComparisonGrid';
 import RoutePlannerForm from '../components/RoutePlannerForm';
+import { useDepartureAdvisor } from '../hooks/useDepartureAdvisor';
 import { useRouteForecastWindow } from '../hooks/useRouteForecastWindow';
 import { useRoutePlanner } from '../hooks/useRoutePlanner';
 import { useRouteRecommendations } from '../hooks/useRouteRecommendations';
@@ -14,12 +15,14 @@ export default function DashboardPage({ health }) {
   const risk = useRouteRisk();
   const recommendations = useRouteRecommendations();
   const forecast = useRouteForecastWindow();
+  const departureAdvisor = useDepartureAdvisor();
 
   const handleRouteSubmit = async (event) => {
     weather.resetWeather();
     risk.resetRisk();
     recommendations.resetRecommendations();
     forecast.resetForecasts();
+    departureAdvisor.resetDepartureAdvisor();
     await planner.submitRouteSearch(event);
   };
 
@@ -28,7 +31,20 @@ export default function DashboardPage({ health }) {
     risk.resetRisk();
     recommendations.resetRecommendations();
     forecast.resetForecasts();
+    departureAdvisor.resetDepartureAdvisor();
     planner.resetForm();
+  };
+
+  const handleEvaluateDepartureTimes = () => {
+    if (!planner.result?.routes) {
+      return;
+    }
+    departureAdvisor.evaluateDepartureTimes({
+      routes: planner.result.routes,
+      weatherByRoute: weather.weatherByRoute,
+      departureDatetime: planner.result.departure_datetime,
+      loadProfile: risk.loadProfile,
+    });
   };
 
   const handleEvaluateRecommendations = () => {
@@ -95,6 +111,8 @@ export default function DashboardPage({ health }) {
         }}
         onEvaluateRecommendations={handleEvaluateRecommendations}
         forecastState={forecast}
+        departureAdvisorState={departureAdvisor}
+        onEvaluateDepartureTimes={handleEvaluateDepartureTimes}
       />
 
       <ConnectionStatusCard

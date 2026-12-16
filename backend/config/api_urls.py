@@ -8,4 +8,5 @@ urlpatterns = [
     path('weather/', include('weather.urls')),
     path('risk/', include('risk_engine.urls')),
     path('recommendations/', include('recommendations.urls')),
+    path('departure-advisor/', include('recommendations.departure_urls')),
 ]

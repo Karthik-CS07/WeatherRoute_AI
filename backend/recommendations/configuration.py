@@ -24,6 +24,10 @@ DEFAULT_RECOMMENDATION_CONFIG = {
         'MODERATE': 1.0,
         'LOW': 0.0,
     },
+    'departure_advisor': {
+        'default_offsets': [0, 1, 2, 4, 6, 12],
+        'max_offset_hours': 72,
+    },
 }
 
 

@@ -1,5 +1,10 @@
 """Automated unit and API tests for recommendations (mocked/deterministic)."""
 
+from datetime import datetime, timedelta, timezone
+from unittest.mock import Mock, patch
+
+import requests
+from django.core.cache import cache
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -235,3 +240,230 @@ class RecommendationApiEndpointTests(TestCase):
         self.assertEqual(data['routes_evaluated'], 2)
         self.assertEqual(data['load_profile'], 'HIGH_PROFILE_CARGO')
         self.assertEqual(len(data['ranked_routes']), 2)
+
+
+def _mock_om_response(status_code=200, json_data=None):
+    resp = Mock()
+    resp.status_code = status_code
+    resp.json.return_value = json_data
+    return resp
+
+
+def _hourly_forecast(
+    start_utc,
+    hours=48,
+    wind_fn=None,
+    gust_fn=None,
+    rain_fn=None,
+    snow_fn=None,
+    vis_fn=None,
+):
+    times = [(start_utc + timedelta(hours=i)).strftime('%Y-%m-%dT%H:%M') for i in range(hours)]
+    return {
+        'latitude': 32.78,
+        'longitude': -96.80,
+        'hourly': {
+            'time': times,
+            'temperature_2m': [16.0 for _ in range(hours)],
+            'relative_humidity_2m': [60 for _ in range(hours)],
+            'wind_speed_10m': [wind_fn(i) if wind_fn else 12.0 for i in range(hours)],
+            'wind_gusts_10m': [gust_fn(i) if gust_fn else 20.0 for i in range(hours)],
+            'precipitation': [rain_fn(i) if rain_fn else 0.0 for i in range(hours)],
+            'rain': [rain_fn(i) if rain_fn else 0.0 for i in range(hours)],
+            'snowfall': [snow_fn(i) if snow_fn else 0.0 for i in range(hours)],
+            'weather_code': [1 for _ in range(hours)],
+            'visibility': [vis_fn(i) if vis_fn else 16000.0 for i in range(hours)],
+        },
+    }
+
+
+class DepartureAdvisorEndpointTests(TestCase):
+    """Tests for POST /api/departure-advisor/evaluate/ (mocked Open-Meteo)."""
+
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+        self.url = '/api/departure-advisor/evaluate/'
+        self.routes = [
+            {
+                'route_id': 'route_1',
+                'route_name': 'Route A',
+                'distance_miles': 200.0,
+                'duration_seconds': 7200.0,  # 2h
+                'geometry': {
+                    'type': 'LineString',
+                    'coordinates': [[-96.80, 32.78], [-95.36, 29.76]],
+                },
+            },
+            {
+                'route_id': 'route_2',
+                'route_name': 'Route B',
+                'distance_miles': 220.0,
+                'duration_seconds': 9000.0,  # 2.5h
+                'geometry': {
+                    'type': 'LineString',
+                    'coordinates': [[-96.80, 32.78], [-96.10, 31.10], [-95.36, 29.76]],
+                },
+            },
+        ]
+        self.checkpoints_by_route = {
+            'route_1': [
+                {'checkpoint_id': 'cp1', 'checkpoint_order': 1, 'latitude': 32.78, 'longitude': -96.80, 'distance_from_origin_miles': 0.0},
+                {'checkpoint_id': 'cp2', 'checkpoint_order': 2, 'latitude': 31.20, 'longitude': -96.10, 'distance_from_origin_miles': 100.0},
+                {'checkpoint_id': 'cp3', 'checkpoint_order': 3, 'latitude': 29.76, 'longitude': -95.36, 'distance_from_origin_miles': 200.0},
+            ],
+            'route_2': [
+                {'checkpoint_id': 'cp1', 'checkpoint_order': 1, 'latitude': 32.78, 'longitude': -96.80, 'distance_from_origin_miles': 0.0},
+                {'checkpoint_id': 'cp2', 'checkpoint_order': 2, 'latitude': 31.10, 'longitude': -96.10, 'distance_from_origin_miles': 110.0},
+                {'checkpoint_id': 'cp3', 'checkpoint_order': 3, 'latitude': 29.76, 'longitude': -95.36, 'distance_from_origin_miles': 220.0},
+            ],
+        }
+
+    @patch('weather.services.open_meteo_service.requests.get')
+    def test_scenarios_offsets_timezone_exposure_and_better_later_departure(self, mock_get):
+        # Departure base: 2026-12-17T08:00:00-06:00 == 14:00 UTC.
+        # Storm hits 14:00-17:00 UTC (indices 0..3), clears from 18:00 UTC (+4h) onward.
+        start_utc = datetime(2026, 12, 17, 14, 0, tzinfo=timezone.utc)
+        payload = _hourly_forecast(
+            start_utc=start_utc,
+            hours=48,
+            wind_fn=lambda h: 75.0 if h < 4 else 10.0,
+            gust_fn=lambda h: 100.0 if h < 4 else 18.0,
+            rain_fn=lambda h: 20.0 if h < 4 else 0.0,
+            snow_fn=lambda h: 4.0 if h < 4 else 0.0,
+            vis_fn=lambda h: 400.0 if h < 4 else 16000.0,
+        )
+        mock_get.return_value = _mock_om_response(200, payload)
+
+        resp = self.client.post(
+            self.url,
+            {
+                'routes': self.routes,
+                'checkpoints_by_route': self.checkpoints_by_route,
+                'departure_datetime': '2026-12-17T08:00:00-06:00',
+                'load_profile': 'HIGH_PROFILE_CARGO',
+            },
+            format='json',
+        )
+
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        data = resp.json()
+        self.assertEqual(data['status'], 'success')
+        self.assertEqual(data['scenario_offsets'], [0, 1, 2, 4, 6, 12])
+        self.assertEqual(len(data['scenarios']), 6)
+        self.assertEqual(data['recommendation_status'], 'RECOMMENDED')
+        self.assertEqual(data['recommended_scenario_id'], 'offset_4h')
+
+        # Verify non-cumulative offsets and preserved -06:00 timezone
+        departures = {s['offset_hours']: s['departure_datetime'] for s in data['scenarios']}
+        self.assertEqual(departures[0], '2026-12-17T08:00:00-06:00')
+        self.assertEqual(departures[1], '2026-12-17T09:00:00-06:00')
+        self.assertEqual(departures[2], '2026-12-17T10:00:00-06:00')
+        self.assertEqual(departures[4], '2026-12-17T12:00:00-06:00')
+        self.assertEqual(departures[6], '2026-12-17T14:00:00-06:00')
+        self.assertEqual(departures[12], '2026-12-17T20:00:00-06:00')
+
+        # Verify 0h scenario had severe exposure whereas +4h cleared to 0 severe exposure
+        s0 = data['scenarios'][0]
+        s4 = next(s for s in data['scenarios'] if s['offset_hours'] == 4)
+        self.assertGreater(s0['severe_exposure_miles'], 0.0)
+        self.assertEqual(s4['severe_exposure_miles'], 0.0)
+        self.assertEqual(len(s4['routes']), 2)
+
+        # Verify checkpoint arrival time math at +4h (12:00 start + 2h duration = 14:00 finish)
+        r1_cp = s4['routes'][0]['checkpoint_assessments']
+        self.assertEqual(r1_cp[0]['estimated_arrival_time'], '2026-12-17T12:00:00-06:00')
+        self.assertEqual(r1_cp[1]['estimated_arrival_time'], '2026-12-17T13:00:00-06:00')
+        self.assertEqual(r1_cp[2]['estimated_arrival_time'], '2026-12-17T14:00:00-06:00')
+
+    @patch('weather.services.open_meteo_service.requests.get')
+    def test_horizon_limitation_and_no_recommendation(self, mock_get):
+        start_utc = datetime(2026, 12, 17, 14, 0, tzinfo=timezone.utc)
+        mock_get.return_value = _mock_om_response(200, _hourly_forecast(start_utc, hours=10))
+
+        # Departure far outside the 10-hour mocked forecast horizon -> NO_RECOMMENDATION
+        resp = self.client.post(
+            self.url,
+            {
+                'routes': [self.routes[0]],
+                'checkpoints_by_route': {'route_1': self.checkpoints_by_route['route_1']},
+                'departure_datetime': '2026-12-25T08:00:00-06:00',
+                'scenario_offsets': [0, 4],
+            },
+            format='json',
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        data = resp.json()
+        self.assertEqual(data['recommendation_status'], 'NO_RECOMMENDATION')
+        self.assertIsNone(data['recommended_scenario_id'])
+        self.assertEqual(data['scenarios'][0]['availability_status'], 'UNAVAILABLE')
+        self.assertEqual(data['scenarios'][0]['unknown_exposure_miles'], 200.0)
+
+    @patch('weather.services.open_meteo_service.requests.get')
+    def test_missing_weather_fields_and_auto_checkpoint_generation(self, mock_get):
+        start_utc = datetime(2026, 12, 17, 14, 0, tzinfo=timezone.utc)
+        payload = _hourly_forecast(start_utc, hours=24)
+        payload['hourly']['visibility'] = [None] * 24
+        payload['hourly']['snowfall'] = [None] * 24
+        mock_get.return_value = _mock_om_response(200, payload)
+
+        # Omit checkpoints_by_route to verify automatic Phase 3 checkpoint generation
+        resp = self.client.post(
+            self.url,
+            {
+                'routes': [self.routes[0]],
+                'departure_datetime': '2026-12-17T08:00:00-06:00',
+                'scenario_offsets': [0, 2],
+            },
+            format='json',
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        data = resp.json()
+        cp = data['scenarios'][0]['routes'][0]['checkpoint_assessments'][0]
+        self.assertEqual(cp['risk_assessment']['data_status'], 'PARTIAL')
+        self.assertIn('snow', cp['risk_assessment']['excluded_factors'])
+        self.assertIn('visibility', cp['risk_assessment']['excluded_factors'])
+
+    @patch('weather.services.open_meteo_service.requests.get')
+    def test_open_meteo_failure_returns_502(self, mock_get):
+        mock_get.side_effect = requests.ConnectionError('Open-Meteo down')
+        resp = self.client.post(
+            self.url,
+            {
+                'routes': [self.routes[0]],
+                'checkpoints_by_route': {'route_1': self.checkpoints_by_route['route_1']},
+                'departure_datetime': '2026-12-17T08:00:00-06:00',
+            },
+            format='json',
+        )
+        self.assertEqual(resp.status_code, status.HTTP_502_BAD_GATEWAY)
+
+    def test_invalid_inputs_rejected(self):
+        bad_dt = self.client.post(
+            self.url,
+            {'routes': [self.routes[0]], 'departure_datetime': 'not-a-date'},
+            format='json',
+        )
+        self.assertEqual(bad_dt.status_code, status.HTTP_400_BAD_REQUEST)
+
+        dup_offsets = self.client.post(
+            self.url,
+            {
+                'routes': [self.routes[0]],
+                'departure_datetime': '2026-12-17T08:00:00-06:00',
+                'scenario_offsets': [0, 2, 2],
+            },
+            format='json',
+        )
+        self.assertEqual(dup_offsets.status_code, status.HTTP_400_BAD_REQUEST)
+
+        bad_profile = self.client.post(
+            self.url,
+            {
+                'routes': [self.routes[0]],
+                'departure_datetime': '2026-12-17T08:00:00-06:00',
+                'load_profile': 'BAD_TRUCK',
+            },
+            format='json',
+        )
+        self.assertEqual(bad_profile.status_code, status.HTTP_400_BAD_REQUEST)
