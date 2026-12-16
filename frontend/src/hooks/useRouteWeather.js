@@ -69,6 +69,13 @@ export function useRouteWeather() {
     }
   };
 
+  const setRouteWeatherLoaded = (routeId, data) => {
+    setWeatherByRoute((prev) => ({
+      ...prev,
+      [routeId]: { status: 'loaded', data, error: null },
+    }));
+  };
+
   const resetWeather = () => {
     setWeatherByRoute({});
     setSelectedRouteId(null);
@@ -79,6 +86,7 @@ export function useRouteWeather() {
     selectedRouteId,
     setSelectedRouteId,
     loadRouteWeather,
+    setRouteWeatherLoaded,
     resetWeather,
   };
 }

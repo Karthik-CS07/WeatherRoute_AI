@@ -106,3 +106,77 @@ class CoordinateForecastQuerySerializer(serializers.Serializer):
         if value is None:
             return None
         return parse_iso_datetime(value, field_name='timestamp')
+
+
+class RouteForecastRequestSerializer(serializers.Serializer):
+    """Validates POST /api/weather/route-forecast/ payloads."""
+
+    route_id = serializers.CharField(
+        required=True,
+        allow_blank=False,
+        trim_whitespace=True,
+        max_length=64,
+        error_messages={
+            'required': 'route_id is required.',
+            'blank': 'route_id cannot be empty.',
+        },
+    )
+    checkpoints = serializers.ListField(
+        child=serializers.DictField(),
+        required=True,
+        allow_empty=False,
+        error_messages={
+            'required': 'checkpoints list is required.',
+            'empty': 'checkpoints must contain at least one checkpoint.',
+        },
+    )
+    horizon_hours = serializers.IntegerField(
+        required=False,
+        min_value=1,
+        max_value=48,
+        default=48,
+    )
+    selected_hour_offset = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        min_value=0,
+        max_value=48,
+        default=0,
+    )
+    selected_timestamp = serializers.CharField(
+        required=False,
+        allow_null=True,
+        allow_blank=True,
+        default=None,
+    )
+    reference_datetime = serializers.CharField(
+        required=False,
+        allow_null=True,
+        allow_blank=True,
+        default=None,
+    )
+    load_profile = serializers.CharField(
+        required=False,
+        allow_null=True,
+        allow_blank=True,
+        default=None,
+    )
+
+    def validate_selected_timestamp(self, value):
+        if value is None or not value.strip():
+            return None
+        return parse_iso_datetime(value, field_name='selected_timestamp')
+
+    def validate_reference_datetime(self, value):
+        if value is None or not value.strip():
+            return None
+        return parse_iso_datetime(value, field_name='reference_datetime')
+
+    def validate(self, attrs):
+        horizon = attrs.get('horizon_hours', 48)
+        selected_offset = attrs.get('selected_hour_offset')
+        if selected_offset is not None and selected_offset > horizon:
+            raise serializers.ValidationError(
+                {'selected_hour_offset': [f'selected_hour_offset cannot exceed horizon_hours ({horizon}).']}
+            )
+        return attrs

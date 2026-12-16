@@ -111,3 +111,58 @@ export function fetchRouteWeatherCheckpoints({
     }),
   });
 }
+
+/**
+ * Assesses weather and load-sensitive risk across route checkpoints:
+ * POST /api/risk/assess-route/
+ */
+export function assessRouteRisk({ routeId, checkpoints, loadProfile }) {
+  return apiRequest('/risk/assess-route/', {
+    method: 'POST',
+    timeoutMs: 15000,
+    body: JSON.stringify({
+      route_id: routeId,
+      checkpoints,
+      ...(loadProfile ? { load_profile: loadProfile } : {}),
+    }),
+  });
+}
+
+/**
+ * Evaluates and ranks route alternatives using risk exposure & decision rules:
+ * POST /api/recommendations/evaluate/
+ */
+export function evaluateRouteRecommendations({ routes, loadProfile }) {
+  return apiRequest('/recommendations/evaluate/', {
+    method: 'POST',
+    timeoutMs: 15000,
+    body: JSON.stringify({
+      routes,
+      ...(loadProfile ? { load_profile: loadProfile } : {}),
+    }),
+  });
+}
+
+/**
+ * Fetches 0-48h hourly Open-Meteo forecasts and per-hour Phase 4 risk assessments:
+ * POST /api/weather/route-forecast/
+ */
+export function fetchRouteForecastWindow({
+  routeId,
+  checkpoints,
+  horizonHours = 48,
+  referenceDatetime,
+  loadProfile,
+}) {
+  return apiRequest('/weather/route-forecast/', {
+    method: 'POST',
+    timeoutMs: 30000,
+    body: JSON.stringify({
+      route_id: routeId,
+      checkpoints,
+      horizon_hours: horizonHours,
+      ...(referenceDatetime ? { reference_datetime: referenceDatetime } : {}),
+      ...(loadProfile ? { load_profile: loadProfile } : {}),
+    }),
+  });
+}

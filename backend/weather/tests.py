@@ -291,3 +291,194 @@ class WeatherApiEndpointTests(TestCase):
             {'latitude': 120.0, 'longitude': -96.797},
         )
         self.assertEqual(bad_resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class RouteForecast48HourEndpointTests(TestCase):
+    """Tests for POST /api/weather/route-forecast/ (0-48h exploratory forecast + risk)."""
+
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+        self.url = '/api/weather/route-forecast/'
+        self.checkpoints = [
+            {
+                'checkpoint_id': 'checkpoint_1',
+                'checkpoint_order': 1,
+                'latitude': 32.78,
+                'longitude': -96.80,
+                'distance_from_origin_miles': 0.0,
+                'estimated_arrival_time': '2026-12-17T08:00:00-06:00',
+            },
+            {
+                'checkpoint_id': 'checkpoint_2',
+                'checkpoint_order': 2,
+                'latitude': 29.76,
+                'longitude': -95.36,
+                'distance_from_origin_miles': 240.0,
+                'estimated_arrival_time': '2026-12-17T12:00:00-06:00',
+            },
+        ]
+
+    @patch('weather.services.open_meteo_service.requests.get')
+    def test_successful_48h_forecast_and_selected_time_risk(self, mock_get):
+        start_utc = datetime(2026, 12, 17, 12, 0, tzinfo=timezone.utc)
+        hours = 72
+        wind_speeds = [10.0] * hours
+        wind_gusts = [18.0] * hours
+        # Simulate strong crosswind at +12h
+        wind_speeds[12] = 55.0
+        wind_gusts[12] = 80.0
+
+        mock_get.return_value = _mock_open_meteo_response(
+            200,
+            _sample_hourly_payload(
+                start_utc=start_utc,
+                hours=hours,
+                overrides={'wind_speed_10m': wind_speeds, 'wind_gusts_10m': wind_gusts},
+            ),
+        )
+
+        resp = self.client.post(
+            self.url,
+            {
+                'route_id': 'route_1',
+                'checkpoints': self.checkpoints,
+                'horizon_hours': 48,
+                'reference_datetime': '2026-12-17T06:00:00-06:00',
+                'selected_hour_offset': 12,
+                'load_profile': 'HIGH_PROFILE_CARGO',
+            },
+            format='json',
+        )
+
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        data = resp.json()
+        self.assertEqual(data['status'], 'success')
+        self.assertEqual(data['route_id'], 'route_1')
+        self.assertEqual(data['load_profile'], 'HIGH_PROFILE_CARGO')
+        self.assertEqual(data['horizon_hours'], 48)
+        self.assertEqual(data['selected_hour_offset'], 12)
+        self.assertEqual(data['selected_forecast_time'], '2026-12-17T18:00:00-06:00')
+        self.assertEqual(len(data['available_hours']), 49)
+        self.assertEqual(data['data_availability']['available_slots'], 98)
+
+        cp1_h0 = data['checkpoints'][0]['hourly_forecasts'][0]
+        cp1_h12 = data['checkpoints'][0]['hourly_forecasts'][12]
+        self.assertEqual(cp1_h0['risk_assessment']['risk_level'], 'LOW')
+        self.assertGreater(
+            cp1_h12['risk_assessment']['overall_risk_score'],
+            cp1_h0['risk_assessment']['overall_risk_score'],
+        )
+        self.assertGreaterEqual(cp1_h12['risk_assessment']['factors']['wind']['score'], 75)
+
+    @patch('weather.services.open_meteo_service.requests.get')
+    def test_selected_timestamp_matching_and_missing_hourly_values(self, mock_get):
+        start_utc = datetime(2026, 12, 17, 12, 0, tzinfo=timezone.utc)
+        payload = _sample_hourly_payload(start_utc=start_utc, hours=24)
+        # Remove hour +5 from Open-Meteo timeline & null visibility at hour +2
+        del payload['hourly']['time'][5]
+        for key in (
+            'temperature_2m',
+            'relative_humidity_2m',
+            'wind_speed_10m',
+            'wind_gusts_10m',
+            'precipitation',
+            'rain',
+            'snowfall',
+            'weather_code',
+            'visibility',
+        ):
+            del payload['hourly'][key][5]
+        payload['hourly']['visibility'][2] = None
+
+        mock_get.return_value = _mock_open_meteo_response(200, payload)
+
+        resp = self.client.post(
+            self.url,
+            {
+                'route_id': 'route_1',
+                'checkpoints': [self.checkpoints[0]],
+                'horizon_hours': 24,
+                'reference_datetime': '2026-12-17T12:00:00+00:00',
+                'selected_timestamp': '2026-12-17T14:20:00+00:00',
+            },
+            format='json',
+        )
+
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        data = resp.json()
+        self.assertEqual(data['selected_hour_offset'], 2)
+        slots = data['checkpoints'][0]['hourly_forecasts']
+        self.assertTrue(slots[2]['weather']['partial_data'])
+        self.assertEqual(slots[2]['risk_assessment']['data_status'], 'PARTIAL')
+        # Hour 5 was absent in Open-Meteo timeline -> explicitly unavailable & UNKNOWN
+        self.assertFalse(slots[5]['weather']['available'])
+        self.assertEqual(slots[5]['risk_assessment']['risk_level'], 'UNKNOWN')
+        self.assertIn(5, data['data_availability']['missing_hours'])
+
+    @patch('weather.services.open_meteo_service.requests.get')
+    def test_forecast_outside_available_range_and_empty_timeline(self, mock_get):
+        start_utc = datetime(2026, 12, 17, 12, 0, tzinfo=timezone.utc)
+        mock_get.return_value = _mock_open_meteo_response(
+            200, _sample_hourly_payload(start_utc=start_utc, hours=24)
+        )
+
+        oor_resp = self.client.post(
+            self.url,
+            {
+                'route_id': 'route_1',
+                'checkpoints': [self.checkpoints[0]],
+                'reference_datetime': '2026-12-25T12:00:00+00:00',
+            },
+            format='json',
+        )
+        self.assertEqual(oor_resp.status_code, status.HTTP_200_OK)
+        oor_data = oor_resp.json()
+        self.assertEqual(oor_data['data_availability']['available_slots'], 0)
+        self.assertEqual(
+            oor_data['checkpoints'][0]['hourly_forecasts'][0]['risk_assessment']['risk_level'],
+            'UNKNOWN',
+        )
+
+    @patch('weather.services.open_meteo_service.requests.get')
+    def test_open_meteo_network_failure_and_invalid_inputs(self, mock_get):
+        mock_get.side_effect = requests.ConnectionError('Network unreachable')
+        fail_resp = self.client.post(
+            self.url,
+            {'route_id': 'route_1', 'checkpoints': self.checkpoints},
+            format='json',
+        )
+        self.assertEqual(fail_resp.status_code, status.HTTP_502_BAD_GATEWAY)
+
+        bad_coords = self.client.post(
+            self.url,
+            {
+                'route_id': 'route_1',
+                'checkpoints': [{'latitude': 120.0, 'longitude': -96.0}],
+            },
+            format='json',
+        )
+        self.assertEqual(bad_coords.status_code, status.HTTP_400_BAD_REQUEST)
+
+        bad_hour = self.client.post(
+            self.url,
+            {
+                'route_id': 'route_1',
+                'checkpoints': self.checkpoints,
+                'horizon_hours': 24,
+                'selected_hour_offset': 36,
+            },
+            format='json',
+        )
+        self.assertEqual(bad_hour.status_code, status.HTTP_400_BAD_REQUEST)
+
+        bad_profile = self.client.post(
+            self.url,
+            {
+                'route_id': 'route_1',
+                'checkpoints': self.checkpoints,
+                'load_profile': 'UNKNOWN_TRUCK',
+            },
+            format='json',
+        )
+        self.assertEqual(bad_profile.status_code, status.HTTP_400_BAD_REQUEST)

@@ -1,30 +1,155 @@
+import { useEffect, useMemo, useState } from 'react';
+
+import CheckpointDetailPanel from './CheckpointDetailPanel';
+import ForecastSlider from './ForecastSlider';
+import ForecastSummaryPanel from './ForecastSummaryPanel';
+import RecommendationPanel from './RecommendationPanel';
+import RiskAssessmentPanel from './RiskAssessmentPanel';
+import RiskLegend from './RiskLegend';
 import RouteCard from './RouteCard';
+import RouteMap from './RouteMap';
 import WeatherCheckpointsPanel from './WeatherCheckpointsPanel';
+import {
+  computeForecastSummary,
+  extractForecastSliceAtHour,
+} from '../utils/forecastUtils';
+import { buildMapCheckpoints } from '../utils/mapGeometry';
 
 export default function RouteComparisonGrid({
   result,
   weatherByRoute,
+  onWeatherLoaded,
   selectedRouteId,
+  onSelectRoute,
   onLoadWeather,
+  loadProfile,
+  onLoadProfileChange,
+  riskByRoute,
+  onAssessRisk,
+  recommendationState,
+  onEvaluateRecommendations,
+  forecastState,
 }) {
-  if (!result) {
-    return null;
-  }
+  const [selectedCheckpointId, setSelectedCheckpointId] = useState(null);
+
+  const routes = useMemo(() => result?.routes || [], [result]);
+
+  // Default to the primary route whenever a new set of routes is generated.
+  useEffect(() => {
+    if (routes.length > 0 && !routes.some((r) => r.route_id === selectedRouteId)) {
+      onSelectRoute(routes[0].route_id);
+    }
+  }, [routes, selectedRouteId, onSelectRoute]);
+
+  // Reset selected checkpoint when switching routes.
+  useEffect(() => {
+    setSelectedCheckpointId(null);
+  }, [selectedRouteId]);
 
   const {
     origin,
     destination,
     route_count: routeCount,
-    routes = [],
     metadata,
     departure_datetime: departureDatetime,
-  } = result;
+  } = result || {};
 
-  const selectedRoute = routes.find((r) => r.route_id === selectedRouteId) || null;
-  const selectedWeatherState = selectedRouteId ? weatherByRoute?.[selectedRouteId] : null;
+  const activeRouteId = selectedRouteId || routes[0]?.route_id || null;
+  const selectedRoute = routes.find((r) => r.route_id === activeRouteId) || null;
+  const selectedWeatherState = activeRouteId ? weatherByRoute?.[activeRouteId] : null;
+  const selectedRiskState = activeRouteId ? riskByRoute?.[activeRouteId] : null;
+  const recommendationData = recommendationState?.data || null;
+
+  const forecastCacheKey = forecastState?.getCacheKey(activeRouteId, loadProfile);
+  const activeForecastData = forecastCacheKey
+    ? forecastState?.forecastCache?.[forecastCacheKey]
+    : null;
+  const isForecastLoading = forecastCacheKey
+    ? Boolean(forecastState?.loadingByKey?.[forecastCacheKey])
+    : false;
+  const forecastError = forecastCacheKey
+    ? forecastState?.errorByKey?.[forecastCacheKey]
+    : null;
+
+  const viewMode = forecastState?.viewMode || 'eta';
+  const selectedHourOffset = forecastState?.selectedHourOffset ?? 0;
+  const heatmapEnabled = forecastState?.heatmapEnabled ?? true;
+
+  const exploratoryCheckpoints = useMemo(() => {
+    if (!activeForecastData) {
+      return [];
+    }
+    return extractForecastSliceAtHour(activeForecastData, selectedHourOffset);
+  }, [activeForecastData, selectedHourOffset]);
+
+  const selectedHourMeta = activeForecastData?.available_hours?.find(
+    (item) => item.hour_offset === selectedHourOffset
+  );
+
+  const forecastSummary = useMemo(() => {
+    if (!activeForecastData) {
+      return null;
+    }
+    return computeForecastSummary(
+      exploratoryCheckpoints,
+      selectedHourOffset,
+      selectedHourMeta?.forecast_time || null
+    );
+  }, [activeForecastData, exploratoryCheckpoints, selectedHourOffset, selectedHourMeta]);
+
+  const etaMapCheckpoints = useMemo(
+    () => buildMapCheckpoints(selectedWeatherState?.data, selectedRiskState?.data),
+    [selectedWeatherState, selectedRiskState]
+  );
+
+  const activeMapCheckpoints =
+    viewMode === 'exploratory' && activeForecastData
+      ? exploratoryCheckpoints
+      : etaMapCheckpoints;
+
+  const selectedCheckpoint =
+    activeMapCheckpoints.find((cp) => cp.checkpoint_id === selectedCheckpointId) || null;
+
+  const loadForecastForSelected = forecastState?.loadForecastWindow;
+
+  // When user switches routes or loadProfile while exploring 0-48h forecasts, keep window synced.
+  useEffect(() => {
+    if (
+      viewMode === 'exploratory' &&
+      selectedRoute &&
+      !activeForecastData &&
+      !isForecastLoading &&
+      !forecastError &&
+      loadForecastForSelected
+    ) {
+      loadForecastForSelected({
+        route: selectedRoute,
+        existingWeatherData: selectedWeatherState?.data,
+        departureDatetime,
+        loadProfile,
+        onWeatherLoaded,
+        switchToExploratory: true,
+      });
+    }
+  }, [
+    viewMode,
+    selectedRoute,
+    activeForecastData,
+    isForecastLoading,
+    forecastError,
+    loadForecastForSelected,
+    selectedWeatherState,
+    departureDatetime,
+    loadProfile,
+    onWeatherLoaded,
+  ]);
+
+  if (!result) {
+    return null;
+  }
 
   return (
-    <section className="space-y-5" aria-label="Generated routes comparison">
+    <section className="space-y-6" aria-label="Generated routes comparison">
       <div className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/50 p-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1 text-xs">
           <p className="font-semibold uppercase tracking-wider text-sky-400">
@@ -41,8 +166,8 @@ export default function RouteComparisonGrid({
           </p>
         </div>
 
-        <span className="inline-flex w-fit items-center rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-xs font-medium text-slate-300">
-          Map visualization scheduled for Phase 6
+        <span className="inline-flex w-fit items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
+          Interactive Leaflet + 0–48h Heatmap
         </span>
       </div>
 
@@ -55,22 +180,124 @@ export default function RouteComparisonGrid({
         </div>
       )}
 
+      <ForecastSlider
+        routeName={selectedRoute?.route_name || 'Route'}
+        horizonHours={activeForecastData?.horizon_hours ?? 48}
+        selectedHourOffset={selectedHourOffset}
+        onHourChange={(hour) => forecastState?.setSelectedHourOffset(hour)}
+        selectedForecastTime={selectedHourMeta?.forecast_time || null}
+        isLoaded={Boolean(activeForecastData)}
+        isLoading={isForecastLoading}
+        error={forecastError}
+        viewMode={activeForecastData ? viewMode : 'eta'}
+        onViewModeChange={(mode) => forecastState?.setViewMode(mode)}
+        heatmapEnabled={heatmapEnabled}
+        onToggleHeatmap={() => forecastState?.setHeatmapEnabled((v) => !v)}
+        onLoadForecast={() =>
+          selectedRoute &&
+          forecastState?.loadForecastWindow({
+            route: selectedRoute,
+            existingWeatherData: selectedWeatherState?.data,
+            departureDatetime,
+            loadProfile,
+            onWeatherLoaded,
+            switchToExploratory: true,
+          })
+        }
+        loadProfile={loadProfile}
+      />
+
+      {viewMode === 'exploratory' && (
+        <ForecastSummaryPanel
+          summary={forecastSummary}
+          routeName={selectedRoute?.route_name || 'Route'}
+          isLoaded={Boolean(activeForecastData)}
+        />
+      )}
+
+      <section
+        className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5 sm:p-6"
+        aria-label="Interactive route map and checkpoint inspector"
+      >
+        <div className="grid gap-5 lg:grid-cols-3">
+          <div className="space-y-3 lg:col-span-2">
+            <RouteMap
+              routes={routes}
+              origin={origin}
+              destination={destination}
+              selectedRouteId={activeRouteId}
+              onSelectRoute={onSelectRoute}
+              weatherByRoute={weatherByRoute}
+              riskByRoute={riskByRoute}
+              recommendationData={recommendationData}
+              selectedCheckpointId={selectedCheckpointId}
+              onSelectCheckpoint={(cp) => setSelectedCheckpointId(cp.checkpoint_id)}
+              exploratoryCheckpoints={activeForecastData ? exploratoryCheckpoints : null}
+              viewMode={activeForecastData ? viewMode : 'eta'}
+              heatmapEnabled={heatmapEnabled}
+            />
+            <RiskLegend
+              heatmapActive={
+                Boolean(activeForecastData) && viewMode === 'exploratory' && heatmapEnabled
+              }
+            />
+          </div>
+
+          <div className="lg:col-span-1">
+            <CheckpointDetailPanel
+              checkpoint={selectedCheckpoint}
+              routeName={selectedRoute?.route_name || 'Route'}
+              viewMode={activeForecastData ? viewMode : 'eta'}
+              selectedHourOffset={selectedHourOffset}
+              onClose={selectedCheckpoint ? () => setSelectedCheckpointId(null) : null}
+            />
+          </div>
+        </div>
+      </section>
+
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {routes.map((route, index) => {
           const routeWeather = weatherByRoute?.[route.route_id];
+          const recInfo = recommendationData?.ranked_routes?.find(
+            (r) => r.route_id === route.route_id
+          );
           return (
             <RouteCard
               key={route.route_id}
               route={route}
               isPrimary={index === 0}
-              isSelected={route.route_id === selectedRouteId}
+              isSelected={route.route_id === activeRouteId}
+              onSelectRoute={() => onSelectRoute(route.route_id)}
               weatherStatus={routeWeather?.status || 'idle'}
               checkpointCount={routeWeather?.data?.checkpoint_count ?? 0}
               onLoadWeather={() => onLoadWeather(route, departureDatetime)}
+              recommendationInfo={recInfo}
             />
           );
         })}
       </div>
+
+      <RecommendationPanel
+        routes={routes}
+        departureDatetime={departureDatetime}
+        loadProfile={loadProfile}
+        onLoadProfileChange={onLoadProfileChange}
+        recommendationState={recommendationState}
+        onEvaluate={onEvaluateRecommendations}
+      />
+
+      <RiskAssessmentPanel
+        route={selectedRoute}
+        weatherData={selectedWeatherState?.data}
+        loadProfile={loadProfile}
+        onLoadProfileChange={onLoadProfileChange}
+        riskState={selectedRiskState}
+        onAssessRisk={() =>
+          selectedRoute &&
+          selectedWeatherState?.data?.checkpoints &&
+          onAssessRisk(selectedRoute.route_id, selectedWeatherState.data.checkpoints)
+        }
+      />
 
       <WeatherCheckpointsPanel
         route={selectedRoute}

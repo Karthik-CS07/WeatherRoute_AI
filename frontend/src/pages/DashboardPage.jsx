@@ -1,22 +1,49 @@
 import ConnectionStatusCard from '../components/ConnectionStatusCard';
 import RouteComparisonGrid from '../components/RouteComparisonGrid';
 import RoutePlannerForm from '../components/RoutePlannerForm';
+import { useRouteForecastWindow } from '../hooks/useRouteForecastWindow';
 import { useRoutePlanner } from '../hooks/useRoutePlanner';
+import { useRouteRecommendations } from '../hooks/useRouteRecommendations';
+import { useRouteRisk } from '../hooks/useRouteRisk';
 import { useRouteWeather } from '../hooks/useRouteWeather';
 import { APP_INFO, PLATFORM_MODULES } from '../utils/constants';
 
 export default function DashboardPage({ health }) {
   const planner = useRoutePlanner();
   const weather = useRouteWeather();
+  const risk = useRouteRisk();
+  const recommendations = useRouteRecommendations();
+  const forecast = useRouteForecastWindow();
 
   const handleRouteSubmit = async (event) => {
     weather.resetWeather();
+    risk.resetRisk();
+    recommendations.resetRecommendations();
+    forecast.resetForecasts();
     await planner.submitRouteSearch(event);
   };
 
   const handleReset = () => {
     weather.resetWeather();
+    risk.resetRisk();
+    recommendations.resetRecommendations();
+    forecast.resetForecasts();
     planner.resetForm();
+  };
+
+  const handleEvaluateRecommendations = () => {
+    if (!planner.result?.routes) {
+      return;
+    }
+    recommendations.evaluateRecommendations({
+      routes: planner.result.routes,
+      departureDatetime: planner.result.departure_datetime,
+      loadProfile: risk.loadProfile,
+      weatherByRoute: weather.weatherByRoute,
+      riskByRoute: risk.riskByRoute,
+      onWeatherLoaded: weather.setRouteWeatherLoaded,
+      onRiskLoaded: risk.setRouteRiskLoaded,
+    });
   };
 
   return (
@@ -30,8 +57,9 @@ export default function DashboardPage({ health }) {
         </h2>
         <p className="mt-3 max-w-3xl text-sm leading-relaxed text-slate-300">
           WeatherRoute AI is an intelligent weather-aware truck routing and transportation
-          safety platform. Generate alternative driving routes via Mapbox and inspect
-          ETA-matched Open-Meteo hourly weather checkpoints along each corridor.
+          safety platform. Generate alternative driving routes, retrieve ETA-matched
+          Open-Meteo weather checkpoints, assess load-sensitive risks, and compare ranked
+          route recommendations.
         </p>
       </section>
 
@@ -52,8 +80,21 @@ export default function DashboardPage({ health }) {
       <RouteComparisonGrid
         result={planner.result}
         weatherByRoute={weather.weatherByRoute}
+        onWeatherLoaded={weather.setRouteWeatherLoaded}
         selectedRouteId={weather.selectedRouteId}
+        onSelectRoute={weather.setSelectedRouteId}
         onLoadWeather={weather.loadRouteWeather}
+        loadProfile={risk.loadProfile}
+        onLoadProfileChange={risk.setLoadProfile}
+        riskByRoute={risk.riskByRoute}
+        onAssessRisk={risk.runRiskAssessment}
+        recommendationState={{
+          status: recommendations.status,
+          data: recommendations.data,
+          error: recommendations.error,
+        }}
+        onEvaluateRecommendations={handleEvaluateRecommendations}
+        forecastState={forecast}
       />
 
       <ConnectionStatusCard

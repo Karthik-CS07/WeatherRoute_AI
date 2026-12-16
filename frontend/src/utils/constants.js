@@ -1,7 +1,71 @@
 export const APP_INFO = {
   name: 'WeatherRoute AI',
   tagline: 'Intelligent Weather-Aware Truck Routing & Transportation Safety Platform',
-  phase: 'Phase 3 – Weather & Checkpoints',
+  phase: 'Phase 7 – Weather Heatmap & 0–48h Forecast',
+};
+
+export const LOAD_PROFILES = [
+  {
+    key: 'STANDARD_TRUCK',
+    label: 'Standard Truck (Default)',
+    description: 'Baseline commercial tractor-trailer with standard freight load.',
+  },
+  {
+    key: 'EMPTY_OR_LIGHT_LOAD',
+    label: 'Empty / Light Load',
+    description: 'Lower mass increases crosswind and wind-gust instability exposure.',
+  },
+  {
+    key: 'HEAVY_LOAD',
+    label: 'Heavy Load',
+    description: 'Higher mass increases wet/snow braking demand while reducing light-trailer wind blowover sensitivity.',
+  },
+  {
+    key: 'HIGH_PROFILE_CARGO',
+    label: 'High-Profile Cargo',
+    description: 'Tall or high-surface-area trailer increases aerodynamic crosswind and gust exposure.',
+  },
+];
+
+export const RISK_LEVEL_STYLES = {
+  LOW: {
+    badge: 'border-green-500/40 bg-green-500/15 text-green-300',
+    tile: 'border-green-500/30 bg-green-500/10 text-green-300',
+  },
+  MODERATE: {
+    badge: 'border-yellow-500/40 bg-yellow-500/15 text-yellow-300',
+    tile: 'border-yellow-500/30 bg-yellow-500/10 text-yellow-300',
+  },
+  HIGH: {
+    badge: 'border-orange-500/40 bg-orange-500/15 text-orange-300',
+    tile: 'border-orange-500/30 bg-orange-500/10 text-orange-300',
+  },
+  SEVERE: {
+    badge: 'border-red-500/40 bg-red-500/15 text-red-300',
+    tile: 'border-red-500/30 bg-red-500/10 text-red-300',
+  },
+  UNKNOWN: {
+    badge: 'border-slate-600 bg-slate-700/40 text-slate-300',
+    tile: 'border-slate-700 bg-slate-800/60 text-slate-300',
+  },
+};
+
+export const RECOMMENDATION_STATUS_STYLES = {
+  RECOMMENDED: {
+    badge: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
+    panel: 'border-emerald-500/30 bg-emerald-500/5',
+    label: 'Recommended',
+  },
+  CONDITIONAL: {
+    badge: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
+    panel: 'border-amber-500/30 bg-amber-500/5',
+    label: 'Conditional',
+  },
+  NO_RECOMMENDATION: {
+    badge: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
+    panel: 'border-rose-500/30 bg-rose-500/5',
+    label: 'No Recommendation',
+  },
 };
 
 export const PLATFORM_MODULES = [

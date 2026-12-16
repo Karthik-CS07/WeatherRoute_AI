@@ -6,11 +6,11 @@
 
 WeatherRoute AI is a full-stack transportation safety platform designed to evaluate weather hazards along commercial truck routes and support safer routing and dispatch decisions.
 
-**Current Scope (Phase 3 – Open-Meteo Weather Integration & Route Checkpoints):**
-- React.js + Vite + Tailwind CSS frontend with route planning, route comparison cards, and interactive checkpoint weather inspection (loading, loaded, partial data, unavailable forecast, and API error states).
-- Django + Django REST Framework backend integrating **Mapbox Geocoding API v6**, **Mapbox Directions API v5**, and the free **Open-Meteo Forecast API** (no API key required) with Django caching.
-- Route checkpoint generation along actual GeoJSON `LineString` geometry at adaptive 10 / 25 / 50-mile intervals with proportional timezone-aware ETA matching.
-- *Scheduled for later phases:* risk scoring (`risk_engine`), route safety recommendations (`recommendations`), departure optimization / simulations (`simulations`), and interactive map visualization (Phase 6).
+**Current Scope (Phase 7 – Weather Heatmap and 0–48 Hour Forecast Slider):**
+- React.js + Vite + Tailwind CSS + **Leaflet + OpenStreetMap** interactive map with an interactive **0–48 Hour Forecast Slider**, **Checkpoint Weather Heatmap** (toggleable), **Forecast Hour Summary**, and **ETA-Based vs Exploratory Forecast** inspection.
+- Django + Django REST Framework backend integrating Mapbox Geocoding/Directions, Open-Meteo Forecast API (cached 0–48h window + ETA matching), deterministic risk scoring (`risk_engine`), and priority-based route recommendation & exposure comparison (`recommendations`).
+- *Decision-Support Disclaimer:* WeatherRoute AI provides weather-based decision-support suggestions and is **not** a guarantee of road safety or a replacement for official DOT advisories, road restrictions, vehicle safety procedures, or professional driver judgment.
+- *Scheduled for later phases:* departure-time optimization and what-if scenario simulations (`simulations`).
 
 ---
 
@@ -21,6 +21,7 @@ WeatherRoute AI is a full-stack transportation safety platform designed to evalu
 - Vite (`^6.3.5`)
 - JavaScript (ES Modules)
 - Tailwind CSS (`@tailwindcss/vite`)
+- Leaflet (`^1.9.x`) + OpenStreetMap tiles
 
 ### Backend
 - Python (`3.11+`)
@@ -241,17 +242,111 @@ Frontend runs at `http://localhost:5173`.
 
 ---
 
+## Weather & Load-Sensitive Risk Assessment Engine (Phase 4)
+
+> **Important Disclaimer:** WeatherRoute AI's risk engine is a weather-based decision-support tool using configurable application thresholds. It does **not** certify road safety or replace official road restrictions, DOT advisories, vehicle safety procedures, or professional driver judgment.
+
+- **Architecture (`backend/risk_engine/`):** Deterministic, modular evaluators in `services/` (`wind_risk.py`, `precipitation_risk.py`, `snowfall_risk.py`, `visibility_risk.py`, `load_adjustment.py`, `risk_explanation.py`, `risk_calculator.py`) driven by centralized rules in `configuration.py`.
+- **Classification Thresholds (0–100):**
+  - `0–24`: `LOW`
+  - `25–49`: `MODERATE`
+  - `50–74`: `HIGH`
+  - `75–100`: `SEVERE`
+  - Missing all factors: `UNKNOWN` (score `null`, `data_status: "UNAVAILABLE"`)
+- **Configurable Scoring Weights:**
+  - Wind (sustained + gusts): **35%**
+  - Rain / total precipitation: **30%**
+  - Snowfall rate: **25%**
+  - Horizontal visibility: **10%**
+- **Load-Sensitive Profiles:**
+  - `STANDARD_TRUCK` (default assumption when omitted)
+  - `EMPTY_OR_LIGHT_LOAD` (increases wind/gust sensitivity due to lower trailer mass)
+  - `HEAVY_LOAD` (modestly increases wet/snow braking risk without inflating wind blowover risk)
+  - `HIGH_PROFILE_CARGO` (increases wind/gust sensitivity due to tall aerodynamic profile)
+- **Missing-Data Handling:** Unavailable factors are excluded and remaining weights are re-normalized (`data_status: "PARTIAL"`). Missing weather values are never treated as zero-risk weather, and road ice/accumulation is never inferred from temperature alone.
+
+### 6. Assess Route Risk
+- **Method & Path:** `POST /api/risk/assess-route/`
+- **Request Body:** `{ "route_id": "route_1", "load_profile": "STANDARD_TRUCK", "checkpoints": [...] }`
+- **Success Response (`200 OK`):** Returns `route_id`, resolved `load_profile`, `route_summary` (counts per risk level, average/highest score, peak checkpoint, availability %, and disclaimer), and enriched per-checkpoint factor scores and explanations.
+
+### 7. Assess Single Checkpoint Risk
+- **Method & Path:** `POST /api/risk/assess-checkpoint/`
+- **Request Body:** `{ "checkpoint_id": "checkpoint_1", "load_profile": "HIGH_PROFILE_CARGO", "weather": {...} }`
+- **Success Response (`200 OK`):** Returns the single checkpoint's `risk_assessment` object.
+
+---
+
+## Intelligent Route Recommendation Engine (Phase 5)
+
+> **Important Disclaimer:** Route recommendations are weather-based decision-support suggestions derived from forecast risk exposures. They never guarantee road safety and do not replace official DOT advisories, road restrictions, vehicle safety inspections, or professional driver judgment.
+
+- **Architecture (`backend/recommendations/`):** Modular deterministic pipeline in `services/` (`risk_exposure_calculator.py`, `route_comparison.py`, `recommendation_explanation.py`, `recommendation_engine.py`) configured via `configuration.py`.
+- **Weather Exposure Calculation:** Uses midpoint interval partitioning between ordered route checkpoints (`0` to `distance_miles`) so exposure miles across `SEVERE`, `HIGH`, `MODERATE`, `LOW`, and `UNKNOWN` remain consistent across routes with different checkpoint spacing and never exceed total route distance. Unknown-weather segments are tracked separately and never treated as low-risk.
+- **Priority Ranking Criteria:** Routes are ranked deterministically in priority order:
+  1. Sufficient weather data coverage (`>= 50%` conditional threshold)
+  2. Lowest `severe_exposure_miles`
+  3. Lowest `high_exposure_miles`
+  4. Lowest weighted `overall_risk_exposure_index`
+  5. Lowest `unknown_exposure_miles`
+  6. Lowest `average_risk_score`
+  7. Shortest `duration_minutes`
+  8. Shortest `distance_miles`
+  9. Deterministic `route_id` tie-breaker
+- **Recommendation Status Definitions:**
+  - `RECOMMENDED`: Preferred route has `0` severe exposure miles, `<= 15` high-risk exposure miles, `>= 80%` weather coverage, and `<= 49` average risk score.
+  - `CONDITIONAL`: Preferred route meets minimum `>= 50%` weather coverage, but carries severe exposure, elevated high-risk exposure, incomplete weather coverage (`< 80%`), or average risk score `> 49`.
+  - `NO_RECOMMENDATION`: No route meets minimum weather coverage criteria (`recommended_route_id: null`).
+
+### 8. Evaluate Route Recommendations
+- **Method & Path:** `POST /api/recommendations/evaluate/`
+- **Request Body:** `{ "load_profile": "STANDARD_TRUCK", "routes": [ { "route_id", "route_name", "distance_miles", "duration_minutes", "geometry", "checkpoints": [...] } ] }`
+- **Success Response (`200 OK`):** Returns `recommendation_status`, `recommended_route_id`, `message`, `routes_evaluated`, `criteria`, `disclaimer`, and all `ranked_routes[]` with exposure miles, metrics, explanations, and trade-offs.
+
+---
+
+## Interactive Map & Route Visualization (Phase 6)
+
+- **Mapping Library & Tiles:** Uses **Leaflet** with free **OpenStreetMap** standard raster tiles (`https://tile.openstreetmap.org/{z}/{x}/{y}.png`) and displays official OpenStreetMap attribution (`© OpenStreetMap contributors`). Please respect the [OpenStreetMap Tile Usage Policy](https://operations.osmfoundation.org/policies/tiles/) (avoid heavy automated scraping or bulk tile caching).
+- **Route Polyline Visualization:** Converts Phase 2 GeoJSON `LineString` (`[longitude, latitude]`) coordinates into Leaflet `[latitude, longitude]` polylines, highlighting the selected route and preferred recommended route while keeping alternative routes distinguishable and clickable.
+- **Origin, Destination & Checkpoint Markers:** Displays distinct `O` (Origin) and `D` (Destination) markers plus ordered, deduplicated weather checkpoint circle markers colored consistently by Phase 4 classification:
+  - `LOW`: Green (`#22c55e`)
+  - `MODERATE`: Yellow (`#eab308`)
+  - `HIGH`: Orange (`#f97316`)
+  - `SEVERE`: Red (`#ef4444`)
+  - `UNKNOWN` / unassessed: Neutral grey (`#94a3b8`)
+- **Map Controls & Inspector:** Includes Zoom In/Out, **Fit Selected Route**, **Show All Routes**, **Hide/Show Checkpoints**, **Hide/Show Alternatives**, a compact **Risk Legend**, and a **Checkpoint Inspector** panel showing full weather metrics, availability status, factor scores, and risk explanations when any checkpoint marker is clicked.
+- **Known Limitations:** Requires client access to OpenStreetMap tile servers for background imagery; if tiles fail to load, a fallback notice is shown while route polylines and checkpoints remain interactive.
+
+---
+
+## Weather Heatmap & 0–48 Hour Forecast Slider (Phase 7)
+
+> **Heatmap Limitation Notice:** The weather heatmap is built from sampled point-based Open-Meteo forecasts at route checkpoints and interpolated corridor bands between adjacent valid checkpoints. It is **not** live weather radar, satellite imagery, or continuous weather measurements, and unknown-forecast segments are never interpolated.
+
+- **0–48h Forecast Endpoint (`POST /api/weather/route-forecast/`):**
+  - Accepts `{ "route_id", "checkpoints": [...], "horizon_hours": 48, "reference_datetime": "...", "load_profile": "STANDARD_TRUCK", "selected_hour_offset": 0 }`.
+  - Reuses cached Open-Meteo hourly data (`temperature_2m`, `relative_humidity_2m`, `wind_speed_10m`, `wind_gusts_10m`, `precipitation`, `rain`, `snowfall`, `weather_code`, `visibility`) and evaluates Phase 4 risk scores server-side for every hour (`0..48`) in a single request so slider scrubbing triggers zero per-hour API calls.
+- **ETA-Based vs. Exploratory Forecast Modes:**
+  - **Original ETA-Based Assessment (Phases 3–5):** Evaluates weather at each checkpoint's proportional truck arrival time (`departure_datetime + elapsed_travel_time`) and powers Phase 5 route recommendations.
+  - **Exploratory 0–48h Forecast View (Phase 7):** Lets dispatchers scrub across `+0h` to `+48h` (with `0h`, `12h`, `24h`, `36h`, `48h` markers, Prev/Next/Reset controls, Forecast Summary, and toggleable Heatmap) without altering original ETA records or Phase 5 recommendations.
+
+---
+
 ## Running Tests & Checks
 
-### Backend Tests
+### Backend Tests (All Apps or Specific App)
 ```bash
 cd backend
 python manage.py test
+python manage.py test risk_engine -v 2
+python manage.py test recommendations -v 2
 ```
 
-### Frontend Lint & Build
+### Frontend Unit Tests, Lint & Build
 ```bash
 cd frontend
+npm test
 npm run lint
 npm run build
 ```

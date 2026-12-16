@@ -7,12 +7,15 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from risk_engine.exceptions import RiskEngineError
 from weather.exceptions import WeatherError
 from weather.serializers import (
     CoordinateForecastQuerySerializer,
     RouteCheckpointsRequestSerializer,
+    RouteForecastRequestSerializer,
 )
 from weather.services.open_meteo_service import fetch_hourly_forecast
+from weather.services.route_forecast_service import generate_route_forecast_window
 from weather.services.weather_checkpoint_service import generate_route_checkpoints
 from weather.services.weather_matching_service import match_forecast_to_arrival
 
@@ -200,6 +203,56 @@ class CoordinateForecastView(APIView):
                 'longitude': round(longitude, 6),
                 'requested_time': target_time.isoformat(),
                 'weather': matched_weather,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class RouteForecastView(APIView):
+    """POST /api/weather/route-forecast/"""
+
+    def post(self, request):
+        serializer = RouteForecastRequestSerializer(data=request.data)
+        if not serializer.is_valid():
+            return _error_response(
+                _first_serializer_error(serializer.errors),
+                status.HTTP_400_BAD_REQUEST,
+                error_code='validation_error',
+                details=serializer.errors,
+            )
+
+        data = serializer.validated_data
+
+        try:
+            forecast_data = generate_route_forecast_window(
+                route_id=data['route_id'],
+                checkpoints=data['checkpoints'],
+                horizon_hours=data.get('horizon_hours', 48),
+                reference_datetime=data.get('reference_datetime'),
+                load_profile=data.get('load_profile'),
+                selected_hour_offset=data.get('selected_hour_offset', 0),
+                selected_timestamp=data.get('selected_timestamp'),
+            )
+        except (WeatherError, RiskEngineError) as exc:
+            return _error_response(
+                exc.message,
+                exc.status_code,
+                error_code=exc.error_code,
+                details=exc.details,
+            )
+        except Exception:
+            logger.exception('Unexpected error generating 0-48h route forecast.')
+            return _error_response(
+                'An unexpected error occurred while retrieving route forecast data.',
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                error_code='internal_error',
+            )
+
+        return Response(
+            {
+                'status': 'success',
+                'message': '0-48 hour route forecast retrieved successfully.',
+                **forecast_data,
             },
             status=status.HTTP_200_OK,
         )
