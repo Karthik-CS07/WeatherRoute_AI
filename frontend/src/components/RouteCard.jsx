@@ -1,11 +1,26 @@
 import { formatDuration, formatEstimatedArrival } from '../utils/formatters';
 
-export default function RouteCard({ route, isPrimary }) {
+export default function RouteCard({
+  route,
+  isPrimary,
+  isSelected,
+  weatherStatus,
+  checkpointCount,
+  onLoadWeather,
+}) {
   const formattedEta = formatEstimatedArrival(route.estimated_arrival_time);
   const geometryPoints = route.geometry?.coordinates?.length ?? 0;
+  const isLoadingWeather = weatherStatus === 'loading';
+  const hasLoadedWeather = weatherStatus === 'loaded';
 
   return (
-    <article className="flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/70 p-5 transition hover:border-slate-700">
+    <article
+      className={`flex flex-col justify-between rounded-xl border bg-slate-900/70 p-5 transition ${
+        isSelected
+          ? 'border-sky-500/60 ring-1 ring-sky-500/30'
+          : 'border-slate-800 hover:border-slate-700'
+      }`}
+    >
       <div>
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -60,8 +75,31 @@ export default function RouteCard({ route, isPrimary }) {
         </dl>
       </div>
 
-      <div className="mt-4 border-t border-slate-800/80 pt-3 text-[11px] text-slate-500">
-        GeoJSON LineString: {geometryPoints.toLocaleString()} coordinates
+      <div className="mt-4 space-y-3 border-t border-slate-800/80 pt-3">
+        <p className="text-[11px] text-slate-500">
+          GeoJSON LineString: {geometryPoints.toLocaleString()} coordinates
+        </p>
+
+        <button
+          type="button"
+          onClick={onLoadWeather}
+          disabled={isLoadingWeather}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/20 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {isLoadingWeather && (
+            <span
+              className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-sky-300 border-t-transparent"
+              aria-hidden="true"
+            />
+          )}
+          <span>
+            {isLoadingWeather
+              ? 'Loading Weather Checkpoints...'
+              : hasLoadedWeather
+                ? `Refresh Weather (${checkpointCount} Checkpoints)`
+                : 'Load Weather Checkpoints'}
+          </span>
+        </button>
       </div>
     </article>
   );

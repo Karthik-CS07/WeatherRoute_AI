@@ -1,0 +1,161 @@
+"""Weather forecast matching against checkpoint estimated arrival times."""
+
+from datetime import datetime, timedelta, timezone
+
+from weather.exceptions import MalformedWeatherResponseError
+from weather.services.open_meteo_service import describe_weather_code
+
+# Maximum allowed offset between checkpoint ETA and nearest hourly forecast slot.
+MAX_MATCH_TOLERANCE_MINUTES = 60.0
+
+FIELD_MAPPING = (
+    ('temperature_2m', 'temperature_c'),
+    ('relative_humidity_2m', 'humidity_percent'),
+    ('wind_speed_10m', 'wind_speed_kmh'),
+    ('wind_gusts_10m', 'wind_gusts_kmh'),
+    ('precipitation', 'precipitation_mm'),
+    ('rain', 'rain_mm'),
+    ('snowfall', 'snowfall_cm'),
+    ('weather_code', 'weather_code'),
+    ('visibility', 'visibility_m'),
+)
+
+CORE_OUTPUT_FIELDS = (
+    'temperature_c',
+    'humidity_percent',
+    'wind_speed_kmh',
+    'wind_gusts_kmh',
+    'precipitation_mm',
+    'rain_mm',
+    'snowfall_cm',
+    'weather_code',
+)
+
+
+def _parse_open_meteo_utc_times(raw_times):
+    parsed_times = []
+    for raw_time in raw_times:
+        if not isinstance(raw_time, str):
+            raise MalformedWeatherResponseError('Open-Meteo hourly timestamp must be a string.')
+        try:
+            dt = datetime.fromisoformat(raw_time)
+        except ValueError as exc:
+            raise MalformedWeatherResponseError(
+                f'Invalid hourly timestamp returned by Open-Meteo: {raw_time}'
+            ) from exc
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        else:
+            dt = dt.astimezone(timezone.utc)
+        parsed_times.append(dt)
+    return parsed_times
+
+
+def _unavailable_weather(reason, available_range=None):
+    payload = {
+        'available': False,
+        'partial_data': False,
+        'forecast_time': None,
+        'match_offset_minutes': None,
+        'within_48h_horizon': False,
+        'unavailable_reason': reason,
+        'missing_fields': [],
+    }
+    if available_range is not None:
+        payload['available_forecast_range'] = available_range
+    return payload
+
+
+def match_forecast_to_arrival(forecast_payload, arrival_datetime):
+    """
+    Match the closest Open-Meteo hourly forecast slot to a checkpoint's arrival datetime.
+
+    Never substitutes out-of-range forecasts or invents missing weather values.
+    """
+    if not isinstance(forecast_payload, dict) or not isinstance(
+        forecast_payload.get('hourly'), dict
+    ):
+        raise MalformedWeatherResponseError()
+
+    hourly = forecast_payload['hourly']
+    raw_times = hourly.get('time')
+    if not isinstance(raw_times, list) or not raw_times:
+        return _unavailable_weather('Open-Meteo returned an empty hourly forecast timeline.')
+
+    forecast_times_utc = _parse_open_meteo_utc_times(raw_times)
+    min_utc = forecast_times_utc[0]
+    max_utc = forecast_times_utc[-1]
+
+    user_tz = arrival_datetime.tzinfo or timezone.utc
+    arrival_utc = arrival_datetime.astimezone(timezone.utc)
+
+    available_range = {
+        'start': min_utc.astimezone(user_tz).isoformat(),
+        'end': max_utc.astimezone(user_tz).isoformat(),
+    }
+
+    buffer = timedelta(minutes=30)
+    if arrival_utc < (min_utc - buffer) or arrival_utc > (max_utc + buffer):
+        return _unavailable_weather(
+            (
+                f'Estimated arrival time ({arrival_datetime.isoformat()}) is outside the '
+                f'available forecast horizon ({available_range["start"]} to {available_range["end"]}).'
+            ),
+            available_range=available_range,
+        )
+
+    best_idx = 0
+    best_diff = abs((forecast_times_utc[0] - arrival_utc).total_seconds())
+    for idx in range(1, len(forecast_times_utc)):
+        diff = abs((forecast_times_utc[idx] - arrival_utc).total_seconds())
+        if diff < best_diff:
+            best_diff = diff
+            best_idx = idx
+
+    offset_minutes = round(best_diff / 60.0, 1)
+    if offset_minutes > MAX_MATCH_TOLERANCE_MINUTES:
+        return _unavailable_weather(
+            (
+                f'No hourly forecast slot is within {int(MAX_MATCH_TOLERANCE_MINUTES)} minutes '
+                f'of estimated arrival time ({arrival_datetime.isoformat()}).'
+            ),
+            available_range=available_range,
+        )
+
+    matched_utc = forecast_times_utc[best_idx]
+    within_48h = arrival_utc <= (min_utc + timedelta(hours=48))
+
+    weather_values = {}
+    missing_fields = []
+
+    for source_key, target_key in FIELD_MAPPING:
+        series = hourly.get(source_key)
+        value = None
+        if isinstance(series, list) and best_idx < len(series):
+            value = series[best_idx]
+
+        if value is None:
+            missing_fields.append(target_key)
+        weather_values[target_key] = value
+
+    # If every core variable is missing, treat the forecast slot as unavailable.
+    if all(weather_values.get(field) is None for field in CORE_OUTPUT_FIELDS):
+        return _unavailable_weather(
+            'Open-Meteo returned no weather measurements for the matched forecast hour.',
+            available_range=available_range,
+        )
+
+    weather_description = describe_weather_code(weather_values.get('weather_code'))
+    partial_data = len(missing_fields) > 0
+
+    return {
+        'available': True,
+        'partial_data': partial_data,
+        'forecast_time': matched_utc.astimezone(user_tz).isoformat(),
+        'match_offset_minutes': offset_minutes,
+        'is_close_match': offset_minutes <= 60.0,
+        'within_48h_horizon': within_48h,
+        'missing_fields': missing_fields,
+        **weather_values,
+        'weather_description': weather_description,
+    }

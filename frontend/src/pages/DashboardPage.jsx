@@ -2,10 +2,22 @@ import ConnectionStatusCard from '../components/ConnectionStatusCard';
 import RouteComparisonGrid from '../components/RouteComparisonGrid';
 import RoutePlannerForm from '../components/RoutePlannerForm';
 import { useRoutePlanner } from '../hooks/useRoutePlanner';
+import { useRouteWeather } from '../hooks/useRouteWeather';
 import { APP_INFO, PLATFORM_MODULES } from '../utils/constants';
 
 export default function DashboardPage({ health }) {
   const planner = useRoutePlanner();
+  const weather = useRouteWeather();
+
+  const handleRouteSubmit = async (event) => {
+    weather.resetWeather();
+    await planner.submitRouteSearch(event);
+  };
+
+  const handleReset = () => {
+    weather.resetWeather();
+    planner.resetForm();
+  };
 
   return (
     <main className="mx-auto max-w-6xl space-y-8 px-6 py-10">
@@ -18,9 +30,8 @@ export default function DashboardPage({ health }) {
         </h2>
         <p className="mt-3 max-w-3xl text-sm leading-relaxed text-slate-300">
           WeatherRoute AI is an intelligent weather-aware truck routing and transportation
-          safety platform. Phase 2 integrates Mapbox Geocoding and Directions on the Django
-          backend to generate up to three genuine driving route alternatives with distance,
-          duration, and preliminary ETA estimates.
+          safety platform. Generate alternative driving routes via Mapbox and inspect
+          ETA-matched Open-Meteo hourly weather checkpoints along each corridor.
         </p>
       </section>
 
@@ -34,11 +45,16 @@ export default function DashboardPage({ health }) {
         validationError={planner.validationError}
         apiError={planner.apiError}
         isLoading={planner.isLoading}
-        onSubmit={planner.submitRouteSearch}
-        onReset={planner.resetForm}
+        onSubmit={handleRouteSubmit}
+        onReset={handleReset}
       />
 
-      <RouteComparisonGrid result={planner.result} />
+      <RouteComparisonGrid
+        result={planner.result}
+        weatherByRoute={weather.weatherByRoute}
+        selectedRouteId={weather.selectedRouteId}
+        onLoadWeather={weather.loadRouteWeather}
+      />
 
       <ConnectionStatusCard
         status={health.status}

@@ -87,3 +87,27 @@ export function generateRoutes({ origin, destination, departureDatetime }) {
     body: JSON.stringify(body),
   });
 }
+
+/**
+ * Generates ordered route checkpoints with ETA-matched Open-Meteo forecasts:
+ * POST /api/weather/route-checkpoints/
+ */
+export function fetchRouteWeatherCheckpoints({
+  routeId,
+  geometry,
+  distanceMiles,
+  durationSeconds,
+  departureDatetime,
+}) {
+  return apiRequest('/weather/route-checkpoints/', {
+    method: 'POST',
+    timeoutMs: 30000,
+    body: JSON.stringify({
+      route_id: routeId,
+      geometry,
+      distance_miles: distanceMiles,
+      duration_seconds: durationSeconds,
+      departure_datetime: departureDatetime,
+    }),
+  });
+}

@@ -168,3 +168,14 @@ CORS_ALLOWED_ORIGINS = _parse_csv_env(
 MAPBOX_ACCESS_TOKEN = os.getenv('MAPBOX_ACCESS_TOKEN', '').strip()
 MAPBOX_REQUEST_TIMEOUT_SECONDS = int(os.getenv('MAPBOX_REQUEST_TIMEOUT_SECONDS', '10'))
 
+
+# Open-Meteo Forecast API configuration (no API key required)
+
+OPEN_METEO_FORECAST_URL = os.getenv(
+    'OPEN_METEO_FORECAST_URL',
+    'https://api.open-meteo.com/v1/forecast',
+).strip()
+OPEN_METEO_TIMEOUT_SECONDS = int(os.getenv('OPEN_METEO_TIMEOUT_SECONDS', '10'))
+OPEN_METEO_CACHE_TTL_SECONDS = int(os.getenv('OPEN_METEO_CACHE_TTL_SECONDS', '900'))
+
+

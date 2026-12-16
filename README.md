@@ -6,11 +6,11 @@
 
 WeatherRoute AI is a full-stack transportation safety platform designed to evaluate weather hazards along commercial truck routes and support safer routing and dispatch decisions.
 
-**Current Scope (Phase 2 – Mapbox Integration & Alternative Route Generation):**
-- React.js + Vite + Tailwind CSS frontend with a route-planning form (origin, destination, optional departure date/time), validation, loading/error states, route comparison cards, and live backend connection monitoring.
-- Django + Django REST Framework backend integrating **Mapbox Geocoding API v6** and **Mapbox Directions API v5** (`driving` profile, `alternatives=true`, `geometries=geojson`, `overview=full`) exclusively server-side.
-- Up to three genuine driving routes returned with GeoJSON LineString geometry, distance, duration, and preliminary ETA calculations.
-- *Scheduled for later phases:* interactive map rendering (Phase 6), weather forecasting, checkpoint sampling, risk scoring, route recommendations, and simulations.
+**Current Scope (Phase 3 – Open-Meteo Weather Integration & Route Checkpoints):**
+- React.js + Vite + Tailwind CSS frontend with route planning, route comparison cards, and interactive checkpoint weather inspection (loading, loaded, partial data, unavailable forecast, and API error states).
+- Django + Django REST Framework backend integrating **Mapbox Geocoding API v6**, **Mapbox Directions API v5**, and the free **Open-Meteo Forecast API** (no API key required) with Django caching.
+- Route checkpoint generation along actual GeoJSON `LineString` geometry at adaptive 10 / 25 / 50-mile intervals with proportional timezone-aware ETA matching.
+- *Scheduled for later phases:* risk scoring (`risk_engine`), route safety recommendations (`recommendations`), departure optimization / simulations (`simulations`), and interactive map visualization (Phase 6).
 
 ---
 
@@ -204,6 +204,40 @@ Frontend runs at `http://localhost:5173`.
 ```
 (`departure_datetime` is optional; if omitted, `estimated_arrival_time` is returned as `null`.)
 - **Success Response (`200 OK`):** Returns `route_count` (1–3), resolved `origin` and `destination` coordinates, `metadata` (including `limitation_notice` when fewer than 3 alternatives exist), and `routes[]` with `route_id`, `route_name`, `distance_meters`, `distance_miles`, `duration_seconds`, `duration_minutes`, `estimated_arrival_time`, `geometry` (GeoJSON `LineString`), `origin_coordinates`, and `destination_coordinates`.
+
+---
+
+## Open-Meteo Weather Integration & Checkpoint Generation (Phase 3)
+
+- **Weather Provider:** Official free [Open-Meteo Forecast API](https://open-meteo.com/en/docs) (`https://api.open-meteo.com/v1/forecast`, no API key required).
+- **Hourly Variables Collected:** `temperature_2m` (°C), `relative_humidity_2m` (%), `wind_speed_10m` (km/h), `wind_gusts_10m` (km/h), `precipitation` (mm), `rain` (mm), `snowfall` (cm), `weather_code` (WMO code + description), and `visibility` (m, when available).
+- **Checkpoint Spacing Logic:** Reads the route's actual GeoJSON `LineString` (`[longitude, latitude]`) vertices, computes geodesic Haversine segment lengths along the route, and interpolates ordered, deduplicated checkpoints including origin and destination:
+  - Routes `<= 50 mi`: every **10 miles**
+  - Routes `50–250 mi`: every **25 miles**
+  - Routes `> 250 mi`: every **50 miles**
+- **Proportional ETA & Forecast Matching:** Computes each checkpoint's arrival time proportionally (`departure_datetime + duration_seconds * (distance_from_origin / total_distance)`) while preserving the user's timezone, then matches the closest UTC hourly forecast within a ±60-minute window.
+- **Data Limitations:** Forecasts outside Open-Meteo's available forecast horizon (typically 7 days, with primary fidelity within 48 hours) or missing hourly values are marked `available: false` or `partial_data: true` with explicit `missing_fields`—missing data is never invented or treated as safe. Caching (`15` minutes by default via Django cache) avoids redundant calls.
+
+### 4. Generate Route Weather Checkpoints
+- **Method & Path:** `POST /api/weather/route-checkpoints/`
+- **Request Body:**
+```json
+{
+  "route_id": "route_1",
+  "geometry": {
+    "type": "LineString",
+    "coordinates": [[-96.799759, 32.781339], [-95.363433, 29.760496]]
+  },
+  "distance_miles": 241.76,
+  "duration_seconds": 13076.89,
+  "departure_datetime": "2026-12-17T08:00:00-06:00"
+}
+```
+- **Success Response (`200 OK`):** Returns `route_id`, `spacing_miles`, `checkpoint_count`, `summary` (`available_count`, `partial_count`, `unavailable_count`), and ordered `checkpoints[]` with coordinates, `distance_from_origin_miles`, `estimated_arrival_time`, and `weather`.
+
+### 5. Coordinate Weather Forecast Lookup
+- **Method & Path:** `GET /api/weather/forecast/?latitude=<lat>&longitude=<lon>&timestamp=<optional ISO 8601>`
+- **Success Response (`200 OK`):** Returns the matched Open-Meteo hourly weather object for the requested coordinate and timestamp.
 
 ---
 

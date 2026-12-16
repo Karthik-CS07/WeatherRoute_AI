@@ -1,11 +1,27 @@
 import RouteCard from './RouteCard';
+import WeatherCheckpointsPanel from './WeatherCheckpointsPanel';
 
-export default function RouteComparisonGrid({ result }) {
+export default function RouteComparisonGrid({
+  result,
+  weatherByRoute,
+  selectedRouteId,
+  onLoadWeather,
+}) {
   if (!result) {
     return null;
   }
 
-  const { origin, destination, route_count: routeCount, routes = [], metadata } = result;
+  const {
+    origin,
+    destination,
+    route_count: routeCount,
+    routes = [],
+    metadata,
+    departure_datetime: departureDatetime,
+  } = result;
+
+  const selectedRoute = routes.find((r) => r.route_id === selectedRouteId) || null;
+  const selectedWeatherState = selectedRouteId ? weatherByRoute?.[selectedRouteId] : null;
 
   return (
     <section className="space-y-5" aria-label="Generated routes comparison">
@@ -40,10 +56,29 @@ export default function RouteComparisonGrid({ result }) {
       )}
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {routes.map((route, index) => (
-          <RouteCard key={route.route_id} route={route} isPrimary={index === 0} />
-        ))}
+        {routes.map((route, index) => {
+          const routeWeather = weatherByRoute?.[route.route_id];
+          return (
+            <RouteCard
+              key={route.route_id}
+              route={route}
+              isPrimary={index === 0}
+              isSelected={route.route_id === selectedRouteId}
+              weatherStatus={routeWeather?.status || 'idle'}
+              checkpointCount={routeWeather?.data?.checkpoint_count ?? 0}
+              onLoadWeather={() => onLoadWeather(route, departureDatetime)}
+            />
+          );
+        })}
       </div>
+
+      <WeatherCheckpointsPanel
+        route={selectedRoute}
+        weatherState={selectedWeatherState}
+        onRetry={() =>
+          selectedRoute && onLoadWeather(selectedRoute, departureDatetime)
+        }
+      />
     </section>
   );
 }
