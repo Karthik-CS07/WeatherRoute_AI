@@ -6,11 +6,11 @@
 
 WeatherRoute AI is a full-stack transportation safety platform designed to evaluate weather hazards along commercial truck routes and support safer routing and dispatch decisions.
 
-**Current Scope (Phase 9 – What-If Simulation Engine):**
-- React.js + Vite + Tailwind CSS + **Leaflet + OpenStreetMap** interactive map with route planning, Open-Meteo checkpoint weather, load-sensitive risk scoring, route recommendations, interactive 0–48h forecast slider + heatmap, Smart Departure Time Advisor (`0h`–`+12h`), and **What-If Simulation Engine** for hypothetical weather, load profile, departure delay, and combined scenario testing.
-- Django + Django REST Framework backend integrating Mapbox Geocoding/Directions, Open-Meteo Forecast API (with Django caching), deterministic risk scoring (`risk_engine`), route recommendations (`recommendations`), departure scenario evaluation (`POST /api/departure-advisor/evaluate/`), and isolated What-If simulation (`POST /api/simulations/what-if/`).
+**Current Scope (Phase 10 – PostgreSQL Database Integration with Neon):**
+- React.js + Vite + Tailwind CSS + **Leaflet + OpenStreetMap** interactive map with route planning, Open-Meteo checkpoint weather, load-sensitive risk scoring, route recommendations, interactive 0–48h forecast slider + heatmap, Smart Departure Time Advisor (`0h`–`+12h`), and What-If Simulation Engine (`simulations`).
+- Django + Django REST Framework backend connected to **Neon PostgreSQL** via `DATABASE_URL` (SSL required, `psycopg2-binary`, connection health checks, SQLite fallback only when `DATABASE_URL` is unset), integrating Mapbox Geocoding/Directions, Open-Meteo Forecast API, `risk_engine`, `recommendations`, departure advisor, and `simulations`.
 - *Decision-Support Disclaimer:* WeatherRoute AI provides weather-based decision-support suggestions and is **not** a guarantee of road safety, truck-legal routing, or a replacement for official DOT advisories, road restrictions, vehicle safety procedures, or professional driver judgment.
-- *Scheduled for later phases:* risk hotspot intelligence.
+- *Scheduled for later phases:* risk hotspot intelligence, authentication, and saved route history.
 
 ---
 
@@ -33,8 +33,8 @@ WeatherRoute AI is a full-stack transportation safety platform designed to evalu
 - `psycopg2-binary` (PostgreSQL adapter)
 
 ### Database
-- PostgreSQL-ready configuration via environment variables
-- SQLite (`db.sqlite3`) default for local development
+- **Neon PostgreSQL** via `DATABASE_URL` (`psycopg2-binary` driver, SSL required, `CONN_HEALTH_CHECKS` enabled)
+- Local **SQLite** (`db.sqlite3`) fallback when `DATABASE_URL` is unset and `DB_ENGINE=sqlite`
 
 ---
 
@@ -107,12 +107,20 @@ SECRET_KEY=replace_with_your_secret
 DEBUG=True
 ALLOWED_HOSTS=localhost,127.0.0.1
 CORS_ALLOWED_ORIGINS=http://localhost:5173
-DB_ENGINE=sqlite
 MAPBOX_ACCESS_TOKEN=your_actual_mapbox_token
+
+# Neon PostgreSQL (recommended): overrides DB_ENGINE and enforces SSL
+DATABASE_URL=postgresql://username:password@ep-example-pooler.region.aws.neon.tech/neondb?sslmode=require
+DB_SSL_REQUIRE=True
+DB_CONNECT_TIMEOUT=15
+DB_CONN_MAX_AGE=60
+
+# Local fallback (used only when DATABASE_URL is unset)
+DB_ENGINE=sqlite
 ```
 
-> **Security Note:** `MAPBOX_ACCESS_TOKEN` is used exclusively on the Django backend and is never exposed to the React frontend or returned in API responses.
-> **PostgreSQL:** Set `DB_ENGINE=postgresql` and define `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, and `DB_PORT` in `backend/.env` when connecting to a PostgreSQL database.
+> **Security Note:** `MAPBOX_ACCESS_TOKEN` and `DATABASE_URL` are used exclusively on the Django backend and are never exposed to the React frontend, logs, or API error responses.
+> **No Silent Fallback:** When `DATABASE_URL` is configured, Django enforces PostgreSQL with SSL (`sslmode=require` minimum when `DB_SSL_REQUIRE=True`) and will raise a configuration or sanitized `503` connectivity error rather than silently falling back to SQLite. SQLite is only used when `DATABASE_URL` is unset and `DB_ENGINE=sqlite`.
 
 ---
 
@@ -390,12 +398,40 @@ Frontend runs at `http://localhost:5173`.
 
 ---
 
+## Neon PostgreSQL Database Integration (Phase 10)
+
+- **Configuration Precedence (`backend/config/db_config.py`):**
+  1. `DATABASE_URL`: Parses `postgresql://` or `postgres://` connection strings cleanly, preserves percent-encoded credentials and query options (`sslmode`, `channel_binding`), enforces SSL (`sslmode=require` minimum when `DB_SSL_REQUIRE=True`), sets `connect_timeout` (`DB_CONNECT_TIMEOUT`, default `15s`), and enables `CONN_HEALTH_CHECKS=True` (`DB_CONN_MAX_AGE`, default `60s`) to handle Neon serverless compute auto-suspend smoothly.
+  2. `DB_ENGINE=postgresql`: Supports manual `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` settings if `DATABASE_URL` is omitted.
+  3. **Local SQLite Fallback:** Used only when `DATABASE_URL` is unset and `DB_ENGINE=sqlite`. Configured PostgreSQL connections never silently fall back to SQLite.
+- **Database Health Check (`GET /api/health/db/`):** Executes `SELECT 1` without revealing credentials; returns `200 OK` (`connected`, `database_vendor`, `ssl_required`) or `503 Service Unavailable` with a sanitized error message. All DRF views sanitize `OperationalError`, `InterfaceError`, and `DatabaseError` via `config.exceptions.custom_exception_handler`.
+- **Fresh Environment Setup & Migration Commands:**
+```bash
+cd backend
+cp .env.example .env   # Add your Neon DATABASE_URL and MAPBOX_ACCESS_TOKEN
+python manage.py check --database default
+python manage.py makemigrations --check --dry-run
+python manage.py migrate
+python manage.py showmigrations
+```
+- **Quick Database Verification:** Call `GET /api/health/db/` or run:
+```bash
+cd backend
+python manage.py check --database default
+```
+
+---
+
 ## Running Tests & Checks
 
 ### Backend Tests (All Apps or Specific App)
+> Note: When `DATABASE_URL` points to Neon PostgreSQL (`-pooler`), `config.test_runner.NeonAwareDiscoverRunner` automatically terminates idle pooler sessions on the temporary `test_*` database during teardown. Use `--keepdb` on repeat test runs against remote Neon to reuse the test database and save migration setup time.
+
 ```bash
 cd backend
 python manage.py test
+python manage.py test --keepdb
+python manage.py test config -v 2
 python manage.py test risk_engine -v 2
 python manage.py test recommendations -v 2
 python manage.py test simulations -v 2

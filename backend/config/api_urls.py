@@ -1,9 +1,10 @@
 from django.urls import include, path
 
-from config.views import health_check
+from config.views import database_health_check, health_check
 
 urlpatterns = [
     path('health/', health_check, name='health-check'),
+    path('health/db/', database_health_check, name='database-health-check'),
     path('routing/', include('routing.urls')),
     path('weather/', include('weather.urls')),
     path('risk/', include('risk_engine.urls')),
