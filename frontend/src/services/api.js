@@ -190,3 +190,35 @@ export function evaluateDepartureAdvisor({
     }),
   });
 }
+
+/**
+ * Executes an isolated What-If simulation on the Django backend:
+ * POST /api/simulations/what-if/
+ */
+export function runWhatIfSimulation({
+  simulationName,
+  routes,
+  selectedRouteIds,
+  baselineAssessments,
+  loadProfile,
+  departureDelayHours,
+  weatherOverrides,
+  affectedCheckpointIds,
+  applyToAllCheckpoints,
+}) {
+  return apiRequest('/simulations/what-if/', {
+    method: 'POST',
+    timeoutMs: 45000,
+    body: JSON.stringify({
+      simulation_name: simulationName,
+      routes,
+      ...(selectedRouteIds ? { selected_route_ids: selectedRouteIds } : {}),
+      baseline_assessments: baselineAssessments,
+      ...(loadProfile ? { load_profile: loadProfile } : {}),
+      departure_delay_hours: departureDelayHours ?? 0,
+      weather_overrides: weatherOverrides || {},
+      affected_checkpoint_ids: affectedCheckpointIds || [],
+      apply_to_all_checkpoints: applyToAllCheckpoints ?? true,
+    }),
+  });
+}

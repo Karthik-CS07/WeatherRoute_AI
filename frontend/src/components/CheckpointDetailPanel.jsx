@@ -14,6 +14,7 @@ export default function CheckpointDetailPanel({
   viewMode = 'eta',
   selectedHourOffset = 0,
   scenarioLabel = null,
+  simulationName = null,
   onClose,
 }) {
   if (!checkpoint) {
@@ -38,6 +39,7 @@ export default function CheckpointDetailPanel({
   const isWeatherAvailable = Boolean(weather.available);
   const isExploratory = viewMode === 'exploratory';
   const isScenario = viewMode === 'scenario';
+  const isSimulation = viewMode === 'simulation';
   const displayedForecastTime =
     checkpoint.forecast_time || weather.forecast_time || null;
 
@@ -85,23 +87,57 @@ export default function CheckpointDetailPanel({
         <div>
           <span
             className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${
-              isScenario
-                ? 'border-violet-500/40 bg-violet-500/15 text-violet-300'
-                : isExploratory
-                  ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
-                  : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+              isSimulation
+                ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                : isScenario
+                  ? 'border-violet-500/40 bg-violet-500/15 text-violet-300'
+                  : isExploratory
+                    ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
+                    : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
             }`}
           >
-            {isScenario
-              ? `Departure Scenario (${scenarioLabel || 'Shifted ETA'})`
-              : isExploratory
-                ? `Exploratory Forecast (+${selectedHourOffset}h)`
-                : 'Original ETA-Based Assessment'}
+            {isSimulation
+              ? `SIMULATED (${simulationName || 'What-If Scenario'})`
+              : isScenario
+                ? `Departure Scenario (${scenarioLabel || 'Shifted ETA'})`
+                : isExploratory
+                  ? `Exploratory Forecast (+${selectedHourOffset}h)`
+                  : 'Original ETA-Based Assessment'}
           </span>
         </div>
+        {isSimulation && (
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-amber-100">
+            <p className="font-semibold text-amber-200">
+              Source: {checkpoint.weather_source || 'SIMULATED'}
+            </p>
+            {checkpoint.overridden_fields &&
+            Object.keys(checkpoint.overridden_fields).length > 0 ? (
+              <ul className="mt-1 space-y-0.5 text-[10px] text-amber-200">
+                {Object.entries(checkpoint.overridden_fields).map(([field, diff]) => (
+                  <li key={field}>
+                    • <span className="font-mono">{field}</span>:{' '}
+                    {diff?.original === null || diff?.original === undefined
+                      ? 'Unavailable'
+                      : diff.original}{' '}
+                    → <span className="font-semibold text-white">{diff?.simulated}</span>{' '}
+                    <span className="text-amber-300">(SIMULATED)</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-0.5 text-[10px] text-amber-200/80">
+                No weather factors overridden at this checkpoint.
+              </p>
+            )}
+          </div>
+        )}
         <p>
           <span className="text-slate-400">
-            {isScenario ? 'Scenario Arrival (ETA):' : 'Est. Truck Arrival (ETA):'}
+            {isSimulation
+              ? 'Simulated Arrival (ETA):'
+              : isScenario
+                ? 'Scenario Arrival (ETA):'
+                : 'Est. Truck Arrival (ETA):'}
           </span>{' '}
           <span className="font-medium text-white">
             {checkpoint.estimated_arrival_time

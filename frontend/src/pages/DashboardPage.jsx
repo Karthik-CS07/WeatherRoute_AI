@@ -7,6 +7,7 @@ import { useRoutePlanner } from '../hooks/useRoutePlanner';
 import { useRouteRecommendations } from '../hooks/useRouteRecommendations';
 import { useRouteRisk } from '../hooks/useRouteRisk';
 import { useRouteWeather } from '../hooks/useRouteWeather';
+import { useWhatIfSimulation } from '../hooks/useWhatIfSimulation';
 import { APP_INFO, PLATFORM_MODULES } from '../utils/constants';
 
 export default function DashboardPage({ health }) {
@@ -16,6 +17,7 @@ export default function DashboardPage({ health }) {
   const recommendations = useRouteRecommendations();
   const forecast = useRouteForecastWindow();
   const departureAdvisor = useDepartureAdvisor();
+  const simulation = useWhatIfSimulation();
 
   const handleRouteSubmit = async (event) => {
     weather.resetWeather();
@@ -23,6 +25,7 @@ export default function DashboardPage({ health }) {
     recommendations.resetRecommendations();
     forecast.resetForecasts();
     departureAdvisor.resetDepartureAdvisor();
+    simulation.resetSimulation();
     await planner.submitRouteSearch(event);
   };
 
@@ -32,6 +35,7 @@ export default function DashboardPage({ health }) {
     recommendations.resetRecommendations();
     forecast.resetForecasts();
     departureAdvisor.resetDepartureAdvisor();
+    simulation.resetSimulation();
     planner.resetForm();
   };
 
@@ -113,6 +117,8 @@ export default function DashboardPage({ health }) {
         forecastState={forecast}
         departureAdvisorState={departureAdvisor}
         onEvaluateDepartureTimes={handleEvaluateDepartureTimes}
+        simulationState={simulation}
+        onRunSimulation={simulation.executeSimulation}
       />
 
       <ConnectionStatusCard

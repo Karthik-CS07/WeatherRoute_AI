@@ -1,7 +1,7 @@
 export const APP_INFO = {
   name: 'WeatherRoute AI',
   tagline: 'Intelligent Weather-Aware Truck Routing & Transportation Safety Platform',
-  phase: 'Phase 8 – Smart Departure Time Advisor',
+  phase: 'Phase 9 – What-If Simulation Engine',
 };
 
 export const LOAD_PROFILES = [
@@ -67,6 +67,24 @@ export const RECOMMENDATION_STATUS_STYLES = {
     label: 'No Recommendation',
   },
 };
+
+export const SIMULATION_OUTCOME_STYLES = {
+  IMPROVED: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
+  WORSENED: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
+  UNCHANGED: 'border-slate-600 bg-slate-700/40 text-slate-300',
+  'INSUFFICIENT DATA': 'border-amber-500/40 bg-amber-500/15 text-amber-300',
+};
+
+export const SIMULATION_DELAY_OPTIONS = [0, 1, 2, 4, 6];
+
+export const SIMULATION_OVERRIDE_FIELDS = [
+  { key: 'wind_speed', label: 'Wind Speed', unit: 'km/h', min: 0, max: 250, step: 1, defaultValue: 60 },
+  { key: 'wind_gusts', label: 'Wind Gusts', unit: 'km/h', min: 0, max: 300, step: 1, defaultValue: 85 },
+  { key: 'precipitation', label: 'Precipitation', unit: 'mm/h', min: 0, max: 200, step: 0.5, defaultValue: 15 },
+  { key: 'snowfall', label: 'Snowfall', unit: 'cm/h', min: 0, max: 100, step: 0.5, defaultValue: 3 },
+  { key: 'visibility', label: 'Visibility', unit: 'm', min: 0, max: 50000, step: 100, defaultValue: 800 },
+  { key: 'temperature', label: 'Temperature', unit: '°C', min: -60, max: 60, step: 1, defaultValue: 2 },
+];
 
 export const PLATFORM_MODULES = [
   {

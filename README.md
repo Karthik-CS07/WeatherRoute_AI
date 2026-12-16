@@ -6,11 +6,11 @@
 
 WeatherRoute AI is a full-stack transportation safety platform designed to evaluate weather hazards along commercial truck routes and support safer routing and dispatch decisions.
 
-**Current Scope (Phase 8 – Smart Departure Time Advisor):**
-- React.js + Vite + Tailwind CSS + **Leaflet + OpenStreetMap** interactive map with route planning, Open-Meteo checkpoint weather, load-sensitive risk scoring, route recommendations, interactive 0–48h forecast slider + heatmap, and **Smart Departure Time Advisor** comparing `0h`, `+1h`, `+2h`, `+4h`, `+6h`, and `+12h` departure offsets.
-- Django + Django REST Framework backend integrating Mapbox Geocoding/Directions, Open-Meteo Forecast API (with Django caching), deterministic risk scoring (`risk_engine`), route recommendations (`recommendations`), and departure scenario evaluation (`POST /api/departure-advisor/evaluate/`).
+**Current Scope (Phase 9 – What-If Simulation Engine):**
+- React.js + Vite + Tailwind CSS + **Leaflet + OpenStreetMap** interactive map with route planning, Open-Meteo checkpoint weather, load-sensitive risk scoring, route recommendations, interactive 0–48h forecast slider + heatmap, Smart Departure Time Advisor (`0h`–`+12h`), and **What-If Simulation Engine** for hypothetical weather, load profile, departure delay, and combined scenario testing.
+- Django + Django REST Framework backend integrating Mapbox Geocoding/Directions, Open-Meteo Forecast API (with Django caching), deterministic risk scoring (`risk_engine`), route recommendations (`recommendations`), departure scenario evaluation (`POST /api/departure-advisor/evaluate/`), and isolated What-If simulation (`POST /api/simulations/what-if/`).
 - *Decision-Support Disclaimer:* WeatherRoute AI provides weather-based decision-support suggestions and is **not** a guarantee of road safety, truck-legal routing, or a replacement for official DOT advisories, road restrictions, vehicle safety procedures, or professional driver judgment.
-- *Scheduled for later phases:* what-if scenario simulations (`simulations`) and risk hotspot intelligence.
+- *Scheduled for later phases:* risk hotspot intelligence.
 
 ---
 
@@ -361,6 +361,35 @@ Frontend runs at `http://localhost:5173`.
 
 ---
 
+## What-If Simulation Engine (Phase 9)
+
+- **Purpose:** Evaluates isolated hypothetical changes without mutating baseline ETA weather records, Phase 5 recommendations, or cached forecasts.
+- **Supported Scenario Types:**
+  - **Weather Factor Overrides:** Override `wind_speed` (`0–250 km/h`), `wind_gusts` (`0–300 km/h`), `precipitation` (`0–200 mm/h`), `rain` (`0–200 mm/h`, API alias), `snowfall` (`0–100 cm/h`), `visibility` (`0–100000 m` backend / `0–50000 m` UI slider/input), or `temperature` (`-60–60 °C`) across all checkpoints or a selected subset (`affected_checkpoint_ids`). Overridden fields are tagged `overridden_fields` (`original -> simulated`) and marked `SIMULATED`.
+  - **Load Profile Overrides:** Switch between `STANDARD_TRUCK`, `EMPTY_OR_LIGHT_LOAD`, `HEAVY_LOAD`, and `HIGH_PROFILE_CARGO` via the existing Phase 4 `risk_engine`.
+  - **Departure Delay Shifts:** Delay departure by `0–48` hours (default presets: `0h`, `+1h`, `+2h`, `+4h`, `+6h`), recomputing checkpoint ETAs and fetching matched Open-Meteo forecasts (`FORECAST_SHIFTED`) while keeping explicit weather overrides `SIMULATED`.
+  - **Combined Simulations:** Apply weather overrides, load profile changes, and departure delays simultaneously and compare Baseline vs. Simulated risk scores, exposure miles, and preferred route ranking (`preferred_route_changed`).
+- **Known Limitations:** Hypothetical simulations use deterministic heuristics and user overrides; they are **not** real meteorological forecasts or official safety certifications. Under the Phase 4 precipitation model, when `snowfall > 0` and `rain == 0`, precipitation risk evaluates `rain` to avoid double-counting snow.
+
+### 10. Run What-If Simulation
+- **Method & Path:** `POST /api/simulations/what-if/`
+- **Request Body:**
+```json
+{
+  "simulation_name": "Heavy Rain and Heavy Cargo",
+  "routes": [ { "route_id": "route_1", "route_name": "Route A", "distance_miles": 241.76, "duration_seconds": 13076.89, "geometry": { "type": "LineString", "coordinates": [...] } } ],
+  "baseline_assessments": { "load_profile": "STANDARD_TRUCK", "departure_datetime": "2026-12-17T08:00:00-06:00", "routes": { "route_1": { "checkpoints": [...] } } },
+  "load_profile": "HEAVY_LOAD",
+  "departure_delay_hours": 2,
+  "weather_overrides": { "wind_speed": 65, "precipitation": 20, "rain": 20 },
+  "affected_checkpoint_ids": [],
+  "apply_to_all_checkpoints": true
+}
+```
+- **Success Response (`200 OK`):** Returns `simulation_id`, `simulation_name`, immutable `baseline` snapshot, `simulated` snapshot, `comparison` (`risk_score_change`, exposure changes, `preferred_route_changed`, `explanation`), and `disclaimer`.
+
+---
+
 ## Running Tests & Checks
 
 ### Backend Tests (All Apps or Specific App)
@@ -369,6 +398,7 @@ cd backend
 python manage.py test
 python manage.py test risk_engine -v 2
 python manage.py test recommendations -v 2
+python manage.py test simulations -v 2
 ```
 
 ### Frontend Unit Tests, Lint & Build
