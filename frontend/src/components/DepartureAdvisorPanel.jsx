@@ -35,39 +35,42 @@ export default function DepartureAdvisorPanel({
 
   return (
     <section
-      className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900/70 p-6"
+      className="space-y-5 rounded-lg border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
       aria-label="Smart Departure Time Advisor"
     >
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+      <div className="flex flex-col gap-4 border-b border-slate-200 pb-5 lg:flex-row lg:items-end lg:justify-between">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-xs font-semibold uppercase tracking-wider text-sky-400">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
               Smart Departure Time Advisor
             </p>
             {scenarioViewActive && selectedScenario && (
-              <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-sky-300">
+              <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
                 Map Showing: {selectedScenario.display_label}
               </span>
             )}
           </div>
-          <h3 className="text-lg font-semibold text-white">
+          <h3 className="text-lg font-semibold text-slate-900">
             Compare Departure Times to Reduce Weather Exposure
           </h3>
-          <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-400">
+          <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-600">
             <span>
               Base Departure:{' '}
-              <strong className="text-slate-200">
+              <strong className="text-slate-900">
                 {departureDatetime
                   ? formatEstimatedArrival(departureDatetime)
                   : 'Not set (enter departure date & time above)'}
               </strong>
             </span>
             <span>
-              Load Profile: <code className="text-slate-200">{loadProfile}</code>
+              Load Profile:{' '}
+              <code className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-slate-800">
+                {loadProfile}
+              </code>
             </span>
             <span>
               Offsets:{' '}
-              <span className="text-slate-200">
+              <span className="font-medium text-slate-800">
                 {offsetsToShow.map(formatDepartureOffset).join(', ')}
               </span>
             </span>
@@ -79,7 +82,7 @@ export default function DepartureAdvisorPanel({
             <button
               type="button"
               onClick={onExitScenarioView}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+              className="rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
             >
               Return to ETA-Based View
             </button>
@@ -88,37 +91,43 @@ export default function DepartureAdvisorPanel({
             type="button"
             onClick={onEvaluate}
             disabled={status === 'loading'}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center justify-center gap-2 rounded-md bg-blue-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
           >
             {status === 'loading' && (
               <span
-                className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent"
+                className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent"
                 aria-hidden="true"
               />
             )}
             <span>
               {status === 'loading'
-                ? 'Evaluating Departure Times...'
+                ? 'Evaluating Departures...'
                 : status === 'loaded'
-                  ? 'Re-evaluate Departure Times'
-                  : 'Evaluate Departure Times'}
+                  ? 'Re-analyze Departure Times'
+                  : 'Analyze Best Departure Time'}
             </span>
           </button>
         </div>
       </div>
 
+      {!departureDatetime && status === 'idle' && (
+        <p className="rounded-md border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-600">
+          Add a departure date &amp; time above and generate routes to compare weather-risk
+          outcomes across delayed departure scenarios.
+        </p>
+      )}
+
       {status === 'loading' && (
         <div
           role="status"
-          className="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-sm text-slate-300"
+          className="flex items-center gap-3 rounded-md border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700"
         >
           <span
-            className="h-4 w-4 animate-spin rounded-full border-2 border-sky-400 border-t-transparent"
+            className="h-4 w-4 animate-spin rounded-full border-2 border-blue-700 border-t-transparent"
             aria-hidden="true"
           />
           <span>
-            Calculating checkpoint arrival times and Open-Meteo risk exposure across{' '}
-            {offsetsToShow.length} departure scenarios...
+            Calculating checkpoint arrivals and comparing forecast weather across departure windows...
           </span>
         </div>
       )}
@@ -126,15 +135,15 @@ export default function DepartureAdvisorPanel({
       {status === 'error' && (
         <div
           role="alert"
-          className="flex flex-col gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center sm:justify-between"
+          className="flex flex-col gap-3 rounded-md border border-red-200 bg-red-50 p-4 text-xs text-red-800 sm:flex-row sm:items-center sm:justify-between"
         >
           <div>
-            <span className="font-semibold">Departure evaluation failed:</span> {error}
+            <span className="font-semibold">Departure analysis failed:</span> {error}
           </div>
           <button
             type="button"
             onClick={onEvaluate}
-            className="shrink-0 rounded-lg border border-rose-400/40 bg-rose-950/50 px-3 py-1.5 font-medium text-rose-100 hover:bg-rose-900/60"
+            className="shrink-0 rounded border border-red-300 bg-white px-3 py-1.5 font-semibold text-red-800 hover:bg-red-100"
           >
             Retry
           </button>
@@ -150,8 +159,8 @@ export default function DepartureAdvisorPanel({
             onSelectRoute={onSelectRoute}
           />
 
-          <div className="space-y-2">
-            <h4 className="text-sm font-semibold text-white">
+          <div className="space-y-2.5">
+            <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
               Departure Scenarios ({data.scenarios?.length || 0})
             </h4>
             <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">

@@ -84,27 +84,27 @@ export default function WhatIfSimulationPanel({
 
   return (
     <section
-      className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900/70 p-6"
+      className="space-y-5 rounded-lg border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
       aria-label="What-If Simulation Engine"
     >
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-3 border-b border-slate-200 pb-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-xs font-semibold uppercase tracking-wider text-fuchsia-400">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
               What-If Simulation Engine
             </p>
             {simulationViewActive && data && (
-              <span className="rounded-full border border-fuchsia-500/40 bg-fuchsia-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-fuchsia-300">
-                Map Showing: SIMULATED ({data.simulation_name})
+              <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
+                Map Showing: [SIMULATED] {data.simulation_name}
               </span>
             )}
           </div>
-          <h3 className="mt-1 text-lg font-semibold text-white">
+          <h3 className="mt-1 text-lg font-semibold text-slate-900">
             Simulate Hypothetical Weather, Load &amp; Departure Changes
           </h3>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1 text-xs text-slate-600">
             Test hypothetical overrides against your baseline routes without modifying
-            original Phase 3–8 forecast, risk, or recommendation records.
+            original forecast, risk, or recommendation records.
           </p>
         </div>
 
@@ -113,7 +113,7 @@ export default function WhatIfSimulationPanel({
             <button
               type="button"
               onClick={onEnterSimulationView}
-              className="rounded-lg border border-fuchsia-500/40 bg-fuchsia-500/15 px-3 py-2 text-xs font-semibold text-fuchsia-200 hover:bg-fuchsia-500/25"
+              className="rounded-md border border-blue-700 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100"
             >
               Show Simulated Results on Map
             </button>
@@ -122,7 +122,7 @@ export default function WhatIfSimulationPanel({
             <button
               type="button"
               onClick={onExitSimulationView}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+              className="rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               Return to Baseline Map
             </button>
@@ -156,7 +156,7 @@ export default function WhatIfSimulationPanel({
       {status === 'error' && (
         <div
           role="alert"
-          className="flex flex-col gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200 sm:flex-row sm:items-center sm:justify-between"
+          className="flex flex-col gap-3 rounded-md border border-red-200 bg-red-50 p-4 text-xs text-red-800 sm:flex-row sm:items-center sm:justify-between"
         >
           <div>
             <span className="font-semibold">Simulation failed:</span> {error}
@@ -164,7 +164,7 @@ export default function WhatIfSimulationPanel({
           <button
             type="button"
             onClick={handleSubmit}
-            className="shrink-0 rounded-lg border border-rose-400/40 bg-rose-950/50 px-3 py-1.5 font-medium text-rose-100 hover:bg-rose-900/60"
+            className="shrink-0 rounded border border-red-300 bg-white px-3 py-1.5 font-semibold text-red-800 hover:bg-red-100"
           >
             Retry
           </button>

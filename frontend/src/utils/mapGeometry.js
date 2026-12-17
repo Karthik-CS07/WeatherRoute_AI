@@ -10,7 +10,7 @@ export const RISK_MARKER_COLORS = {
   UNKNOWN: { fill: '#94a3b8', stroke: '#475569', label: 'Unknown Risk' },
 };
 
-const ROUTE_PALETTE = ['#38bdf8', '#a78bfa', '#2dd4bf', '#f472b6'];
+const ROUTE_PALETTE = ['#1d4ed8', '#475569', '#0f766e', '#6d28d9'];
 
 /**
  * Validate finite latitude (-90..90) and longitude (-180..180).

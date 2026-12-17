@@ -1,3 +1,5 @@
+import { createCoalescedHealthFetcher } from '../utils/healthUtils';
+
 const DEFAULT_API_BASE_URL = 'http://127.0.0.1:8000/api';
 const DEFAULT_TIMEOUT_MS = 15000;
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -23,6 +25,25 @@ export const API_BASE_URL = resolveApiBaseUrl();
 
 let inMemoryCsrfToken = null;
 let unauthorizedHandler = null;
+const backendReachableListeners = new Set();
+
+export function subscribeBackendReachable(listener) {
+  if (typeof listener !== 'function') {
+    return () => {};
+  }
+  backendReachableListeners.add(listener);
+  return () => backendReachableListeners.delete(listener);
+}
+
+function notifyBackendReachable() {
+  for (const listener of backendReachableListeners) {
+    try {
+      listener();
+    } catch {
+      // Ignore subscriber errors so API calls never fail due to health listeners.
+    }
+  }
+}
 
 export function setUnauthorizedHandler(handler) {
   unauthorizedHandler = typeof handler === 'function' ? handler : null;
@@ -86,7 +107,11 @@ export async function apiRequest(endpoint, options = {}) {
   }
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  let didTimeout = false;
+  const timeoutId = setTimeout(() => {
+    didTimeout = true;
+    controller.abort();
+  }, timeoutMs);
 
   try {
     const response = await fetch(url, {
@@ -124,10 +149,23 @@ export async function apiRequest(endpoint, options = {}) {
       throw error;
     }
 
+    if (normalizedPath !== '/health/') {
+      notifyBackendReachable();
+    }
+
     return payload;
   } catch (error) {
     if (error.name === 'AbortError') {
-      throw new Error('Request timed out while contacting the WeatherRoute AI backend.');
+      if (didTimeout) {
+        const timeoutErr = new Error(
+          'Request timed out while contacting the WeatherRoute AI backend.'
+        );
+        timeoutErr.isTimeout = true;
+        throw timeoutErr;
+      }
+      const cancelErr = new Error('Request was cancelled before completion.');
+      cancelErr.isCancelled = true;
+      throw cancelErr;
     }
     throw error;
   } finally {
@@ -218,10 +256,17 @@ export function deleteSimulationHistory(id) {
 
 /**
  * Queries the Django health-check endpoint: GET /api/health/
+ * Coalesces overlapping in-flight checks so StrictMode double-mounts or rapid
+ * triggers do not spawn duplicate sockets.
  */
-export function fetchBackendHealth() {
-  return apiRequest('/health/', { method: 'GET', timeoutMs: 8000, skipAuthHandling: true });
-}
+export const fetchBackendHealth = createCoalescedHealthFetcher(() =>
+  apiRequest('/health/', {
+    method: 'GET',
+    timeoutMs: 8000,
+    credentials: 'omit',
+    skipAuthHandling: true,
+  })
+);
 
 /**
  * Generates up to 3 genuine driving routes via Django Mapbox integration: POST /api/routing/routes/

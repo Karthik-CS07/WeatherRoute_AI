@@ -27,12 +27,12 @@ export default function SimulationControls({
   onResetControls,
 }) {
   return (
-    <div className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/60 p-5 text-xs">
+    <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-5 text-xs">
       <div className="grid gap-4 md:grid-cols-3">
         <div>
           <label
             htmlFor="sim-name-input"
-            className="mb-1.5 block font-medium text-slate-300"
+            className="mb-1.5 block font-semibold uppercase tracking-wide text-slate-600"
           >
             Simulation Name
           </label>
@@ -43,14 +43,14 @@ export default function SimulationControls({
             onChange={(e) => onSimulationNameChange(e.target.value)}
             placeholder="e.g. Heavy Rain and Heavy Cargo"
             disabled={isLoading}
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
+            className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 disabled:bg-slate-100"
           />
         </div>
 
         <div>
           <label
             htmlFor="sim-load-profile"
-            className="mb-1.5 block font-medium text-slate-300"
+            className="mb-1.5 block font-semibold uppercase tracking-wide text-slate-600"
           >
             Simulated Load Profile
           </label>
@@ -59,7 +59,7 @@ export default function SimulationControls({
             value={simulatedLoadProfile}
             onChange={(e) => onLoadProfileChange(e.target.value)}
             disabled={isLoading}
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
+            className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 disabled:bg-slate-100"
           >
             {LOAD_PROFILES.map((p) => (
               <option key={p.key} value={p.key}>
@@ -72,7 +72,7 @@ export default function SimulationControls({
         <div>
           <label
             htmlFor="sim-delay-select"
-            className="mb-1.5 block font-medium text-slate-300"
+            className="mb-1.5 block font-semibold uppercase tracking-wide text-slate-600"
           >
             Simulated Departure Delay
           </label>
@@ -81,20 +81,22 @@ export default function SimulationControls({
             value={departureDelayHours}
             onChange={(e) => onDepartureDelayChange(Number(e.target.value))}
             disabled={isLoading}
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
+            className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 disabled:bg-slate-100"
           >
             {SIMULATION_DELAY_OPTIONS.map((hours) => (
               <option key={hours} value={hours}>
-                {hours === 0 ? '0 hours (No Delay)' : `+${hours} hour${hours > 1 ? 's' : ''} delay`}
+                {hours === 0
+                  ? '0 hours (No Delay)'
+                  : `+${hours} hour${hours > 1 ? 's' : ''} delay`}
               </option>
             ))}
           </select>
         </div>
       </div>
 
-      <div className="space-y-2.5 border-t border-slate-800/80 pt-4">
-        <p className="font-semibold text-slate-200">
-          Hypothetical Weather Factor Overrides (labeled SIMULATED)
+      <div className="space-y-2.5 border-t border-slate-200 pt-4">
+        <p className="font-semibold uppercase tracking-wide text-slate-700">
+          Hypothetical Weather Factor Overrides (Labeled [SIMULATED])
         </p>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {SIMULATION_OVERRIDE_FIELDS.map((field) => {
@@ -103,27 +105,27 @@ export default function SimulationControls({
             return (
               <div
                 key={field.key}
-                className={`rounded-lg border p-3 transition ${
+                className={`rounded-md border p-3 transition-colors ${
                   enabled
-                    ? 'border-fuchsia-500/40 bg-fuchsia-500/5'
-                    : 'border-slate-800 bg-slate-900/50'
+                    ? 'border-blue-600 bg-white ring-1 ring-blue-600/20'
+                    : 'border-slate-200 bg-white'
                 }`}
               >
                 <label className="flex cursor-pointer items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-2 font-medium text-slate-200">
+                  <span className="inline-flex items-center gap-2 font-semibold text-slate-800">
                     <input
                       type="checkbox"
                       checked={enabled}
                       disabled={isLoading}
                       onChange={() => onToggleOverride(field.key)}
-                      className="h-3.5 w-3.5 accent-fuchsia-400"
+                      className="h-3.5 w-3.5 rounded border-slate-300 accent-blue-700"
                     />
                     <span>
                       {field.label} ({field.unit})
                     </span>
                   </span>
                   {enabled && (
-                    <span className="font-mono text-[11px] font-semibold text-fuchsia-300">
+                    <span className="font-mono text-[11px] font-semibold tabular-nums text-blue-700">
                       {value} {field.unit}
                     </span>
                   )}
@@ -142,7 +144,7 @@ export default function SimulationControls({
                       onChange={(e) =>
                         onOverrideValueChange(field.key, e.target.value)
                       }
-                      className="h-1.5 w-full cursor-pointer accent-fuchsia-400"
+                      className="h-1.5 w-full cursor-pointer accent-blue-700"
                     />
                     <input
                       type="number"
@@ -155,7 +157,7 @@ export default function SimulationControls({
                       onChange={(e) =>
                         onOverrideValueChange(field.key, e.target.value)
                       }
-                      className="w-20 rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px] text-white"
+                      className="w-20 rounded border border-slate-300 bg-white px-2 py-1 font-mono text-[11px] tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
                     />
                   </div>
                 )}
@@ -165,20 +167,20 @@ export default function SimulationControls({
         </div>
       </div>
 
-      <div className="space-y-2.5 border-t border-slate-800/80 pt-4">
+      <div className="space-y-2.5 border-t border-slate-200 pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-semibold text-slate-200">
+          <span className="font-semibold uppercase tracking-wide text-slate-700">
             Weather Override Scope
           </span>
-          <div className="inline-flex rounded-lg border border-slate-700 bg-slate-900 p-0.5">
+          <div className="inline-flex rounded-md border border-slate-300 bg-white p-0.5">
             <button
               type="button"
               disabled={isLoading}
               onClick={() => onApplyToAllChange(true)}
-              className={`rounded-md px-2.5 py-1 font-medium transition ${
+              className={`rounded px-2.5 py-1 font-medium transition-colors ${
                 applyToAllCheckpoints
-                  ? 'bg-sky-500 text-slate-950'
-                  : 'text-slate-300 hover:text-white'
+                  ? 'bg-blue-700 text-white'
+                  : 'text-slate-700 hover:bg-slate-50'
               }`}
             >
               All Checkpoints
@@ -187,10 +189,10 @@ export default function SimulationControls({
               type="button"
               disabled={isLoading || availableCheckpoints.length === 0}
               onClick={() => onApplyToAllChange(false)}
-              className={`rounded-md px-2.5 py-1 font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
+              className={`rounded px-2.5 py-1 font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                 !applyToAllCheckpoints
-                  ? 'bg-sky-500 text-slate-950'
-                  : 'text-slate-300 hover:text-white'
+                  ? 'bg-blue-700 text-white'
+                  : 'text-slate-700 hover:bg-slate-50'
               }`}
             >
               Selected Checkpoints
@@ -209,10 +211,10 @@ export default function SimulationControls({
                   disabled={isLoading}
                   onClick={() => onToggleCheckpointId(cp.checkpoint_id)}
                   aria-pressed={checked}
-                  className={`rounded-md border px-2.5 py-1 font-mono text-[11px] transition ${
+                  className={`rounded border px-2.5 py-1 font-mono text-[11px] tabular-nums transition-colors ${
                     checked
-                      ? 'border-fuchsia-400 bg-fuchsia-500/20 text-fuchsia-200'
-                      : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-white'
+                      ? 'border-blue-700 bg-blue-700 text-white'
+                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
                   }`}
                 >
                   #{cp.checkpoint_order} ({cp.distance_from_origin_miles} mi)
@@ -226,7 +228,7 @@ export default function SimulationControls({
       {validationError && (
         <div
           role="alert"
-          className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200"
+          className="rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900"
         >
           {validationError}
         </div>
@@ -237,11 +239,11 @@ export default function SimulationControls({
           type="button"
           onClick={onRunSimulation}
           disabled={isLoading}
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-fuchsia-500 px-5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-fuchsia-400 disabled:cursor-not-allowed disabled:opacity-60"
+          className="inline-flex items-center justify-center gap-2 rounded-md bg-blue-700 px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
         >
           {isLoading && (
             <span
-              className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-950 border-t-transparent"
+              className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent"
               aria-hidden="true"
             />
           )}
@@ -258,7 +260,7 @@ export default function SimulationControls({
           type="button"
           onClick={onResetControls}
           disabled={isLoading}
-          className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
+          className="rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-50"
         >
           Reset Overrides
         </button>

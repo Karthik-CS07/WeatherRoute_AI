@@ -473,6 +473,20 @@ python manage.py check --database default
 
 ---
 
+## Enterprise UI/UX & Accessibility Architecture (Phase 13)
+
+- **Restrained Enterprise Visual Design System:**
+  - Light off-white canvas (`#F8FAFC`), crisp `#FFFFFF` cards, deep charcoal text (`#0F172A`), subtle `#E2E8F0` / `#CBD5E1` borders, and a single primary accent (`#1D4ED8` / Tailwind `blue-700`) without glowing effects, neon colors, or promotional gradients.
+  - Risk severity (`LOW`, `MODERATE`, `HIGH`, `SEVERE`, `UNKNOWN`) and recommendation statuses (`RECOMMENDED`, `CONDITIONAL`, `NO_RECOMMENDATION`) use muted, high-contrast semantic tokens paired explicitly with text labels so status never relies on color alone.
+  - Weather Data Confidence panels remain visually separated in cool neutral/blue tones so data quality is never confused with road safety.
+  - Simulated What-If results are structurally distinguished via `[SIMULATED]` badges and a left accent border (`border-l-4 border-l-blue-700`) rather than synthetic forecast styling.
+- **Performance & Bundle Splitting:**
+  - All pages (`DashboardPage`, `HistoryPage`, `LoginPage`, `RegisterPage`) and the Leaflet `RouteMap` component load lazily via `React.lazy` + `Suspense`, alongside `vite.config.js` manual vendor chunking (`react-vendor`, `leaflet-vendor`) to keep every production JS chunk well under 500 kB.
+- **Accessibility & Responsive Layout:**
+  - Verified desktop (`1440px`, `1280px`), tablet (`768px`), and mobile (`375px`, `390px`) viewports with zero horizontal overflow, semantic HTML landmarks, `:focus-visible` keyboard rings, `prefers-reduced-motion` support, tabular numeric alignment (`tabular-nums`), and inline two-step delete confirmations in Dispatch History.
+
+---
+
 ## Running Tests & Checks
 
 ### Backend Tests (All Apps or Specific App)

@@ -31,10 +31,12 @@ function createHotspotIcon(hotspot, isSelected) {
   const style = getHotspotSeverityStyle(hotspot.severity);
   const letter = hotspot.severity === 'SEVERE' ? 'S' : 'H';
   const size = isSelected ? 28 : 24;
-  const ring = isSelected ? 'box-shadow:0 0 0 3px #38bdf8,0 2px 10px rgba(0,0,0,0.65);' : 'box-shadow:0 2px 8px rgba(0,0,0,0.6);';
+  const ring = isSelected
+    ? 'box-shadow:0 0 0 3px #1d4ed8,0 2px 6px rgba(15,23,42,0.35);'
+    : 'box-shadow:0 1px 4px rgba(15,23,42,0.3);';
   return L.divIcon({
     className: 'wr-hotspot-icon',
-    html: `<div style="width:${size}px;height:${size}px;border-radius:6px;transform:rotate(45deg);display:flex;align-items:center;justify-content:center;background:${style.markerBg};border:2px solid ${style.markerBorder};${ring}"><span style="transform:rotate(-45deg);font-weight:800;font-size:11px;color:#ffffff;">${letter}</span></div>`,
+    html: `<div style="width:${size}px;height:${size}px;border-radius:4px;transform:rotate(45deg);display:flex;align-items:center;justify-content:center;background:${style.markerBg};border:2px solid ${style.markerBorder};${ring}"><span style="transform:rotate(-45deg);font-weight:700;font-size:11px;color:#ffffff;">${letter}</span></div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
     popupAnchor: [0, -14],
@@ -52,11 +54,11 @@ function buildHotspotPopupHtml(hotspot) {
       : `${hotspot.start_distance_miles}–${hotspot.end_distance_miles} mi`;
 
   return `
-    <div style="font-size:12px;line-height:1.45;min-width:210px;">
-      <div style="font-weight:700;color:#ffffff;">Hotspot #${hotspot.hotspot_order} · ${escapeHtml(hotspot.severity)}</div>
-      <div style="color:#cbd5e1;margin-top:2px;">Range: <strong>${escapeHtml(distText)}</strong> · Peak Risk: <strong>${hotspot.peak_risk_score}/100</strong></div>
-      <div style="font-size:11px;color:#94a3b8;margin-top:2px;">Checkpoints: ${escapeHtml((hotspot.checkpoint_ids || []).join(', '))}</div>
-      ${drivers ? `<div style="margin-top:4px;color:#fed7aa;font-size:11px;">${drivers}</div>` : ''}
+    <div style="font-size:12px;line-height:1.45;min-width:210px;color:#0f172a;">
+      <div style="font-weight:700;color:#0f172a;">Hotspot #${hotspot.hotspot_order} · ${escapeHtml(hotspot.severity)}</div>
+      <div style="color:#334155;margin-top:2px;">Range: <strong>${escapeHtml(distText)}</strong> · Peak Risk: <strong>${hotspot.peak_risk_score}/100</strong></div>
+      <div style="font-size:11px;color:#64748b;margin-top:2px;">Checkpoints: ${escapeHtml((hotspot.checkpoint_ids || []).join(', '))}</div>
+      ${drivers ? `<div style="margin-top:4px;color:#9a3412;font-size:11px;">${drivers}</div>` : ''}
     </div>
   `;
 }
@@ -71,18 +73,18 @@ function buildCheckpointPopupHtml(cp) {
       : 'N/A';
 
   const weatherLine = !weather.available
-    ? `<div style="color:#fda4af;margin-top:4px;">Weather: UNAVAILABLE</div>`
-    : `<div style="margin-top:4px;color:#cbd5e1;">
+    ? `<div style="color:#be123c;font-weight:600;margin-top:4px;">Weather: UNAVAILABLE</div>`
+    : `<div style="margin-top:4px;color:#334155;">
         Temp: <strong>${weather.temperature_c ?? 'N/A'}°C</strong> ·
         Wind: <strong>${weather.wind_speed_kmh ?? 'N/A'} km/h</strong>
-        ${weather.weather_description ? `<div>${escapeHtml(weather.weather_description)}</div>` : ''}
+        ${weather.weather_description ? `<div style="color:#475569;">${escapeHtml(weather.weather_description)}</div>` : ''}
       </div>`;
 
   return `
-    <div style="font-size:12px;line-height:1.4;min-width:190px;">
-      <div style="font-weight:700;color:#ffffff;">Checkpoint #${cp.checkpoint_order} · ${cp.distance_from_origin_miles} mi</div>
-      <div style="font-size:11px;color:#94a3b8;font-family:monospace;">${cp.latitude}, ${cp.longitude}</div>
-      <div style="margin-top:4px;">Risk: <strong>${escapeHtml(riskLevel)}</strong> (${escapeHtml(riskScoreText)})</div>
+    <div style="font-size:12px;line-height:1.4;min-width:190px;color:#0f172a;">
+      <div style="font-weight:700;color:#0f172a;">Checkpoint #${cp.checkpoint_order} · ${cp.distance_from_origin_miles} mi</div>
+      <div style="font-size:11px;color:#64748b;font-family:monospace;">${cp.latitude}, ${cp.longitude}</div>
+      <div style="margin-top:4px;color:#334155;">Risk: <strong>${escapeHtml(riskLevel)}</strong> (${escapeHtml(riskScoreText)})</div>
       ${weatherLine}
     </div>
   `;
@@ -529,13 +531,13 @@ export default function RouteMap({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 px-4 py-2.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold text-white">
+          <span className="font-semibold text-slate-900">
             Active: {selectedRoute?.route_name || 'None'}
           </span>
           {selectedRoute && (
-            <span className="text-slate-400">
+            <span className="tabular-nums text-slate-600">
               ({selectedRoute.distance_miles} mi · {formatDuration(selectedRoute.duration_minutes)}
               {selectedRoute.estimated_arrival_time
                 ? ` · ETA ${formatEstimatedArrival(selectedRoute.estimated_arrival_time)}`
@@ -544,7 +546,7 @@ export default function RouteMap({
             </span>
           )}
           {selectedRec && (
-            <span className="rounded-full border border-sky-500/30 bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-sky-300">
+            <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
               Rank #{selectedRec.rank} · {selectedRec.recommendation_status}
             </span>
           )}
@@ -555,7 +557,7 @@ export default function RouteMap({
             type="button"
             onClick={handleZoomIn}
             aria-label="Zoom in map"
-            className="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 font-semibold text-slate-200 hover:bg-slate-700"
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100"
           >
             +
           </button>
@@ -563,21 +565,21 @@ export default function RouteMap({
             type="button"
             onClick={handleZoomOut}
             aria-label="Zoom out map"
-            className="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 font-semibold text-slate-200 hover:bg-slate-700"
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100"
           >
             −
           </button>
           <button
             type="button"
             onClick={handleFitSelected}
-            className="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700"
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100"
           >
             Fit Selected Route
           </button>
           <button
             type="button"
             onClick={handleShowAllRoutes}
-            className="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-slate-200 hover:bg-slate-700"
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100"
           >
             Show All Routes
           </button>
@@ -585,10 +587,10 @@ export default function RouteMap({
             type="button"
             onClick={() => setShowCheckpoints((v) => !v)}
             aria-pressed={showCheckpoints}
-            className={`rounded-md border px-2.5 py-1 transition ${
+            className={`rounded border px-2.5 py-1 font-medium transition-colors ${
               showCheckpoints
-                ? 'border-sky-500/40 bg-sky-500/15 text-sky-200'
-                : 'border-slate-700 bg-slate-800 text-slate-400'
+                ? 'border-blue-700 bg-blue-700 text-white hover:bg-blue-800'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
             }`}
           >
             {showCheckpoints ? 'Hide Checkpoints' : 'Show Checkpoints'}
@@ -598,10 +600,10 @@ export default function RouteMap({
               type="button"
               onClick={() => setShowHotspots((v) => !v)}
               aria-pressed={showHotspots}
-              className={`rounded-md border px-2.5 py-1 transition ${
+              className={`rounded border px-2.5 py-1 font-medium transition-colors ${
                 showHotspots
-                  ? 'border-orange-500/40 bg-orange-500/15 text-orange-200'
-                  : 'border-slate-700 bg-slate-800 text-slate-400'
+                  ? 'border-orange-300 bg-orange-50 text-orange-800 hover:bg-orange-100'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
               }`}
             >
               {showHotspots
@@ -614,10 +616,10 @@ export default function RouteMap({
               type="button"
               onClick={() => setShowAlternatives((v) => !v)}
               aria-pressed={showAlternatives}
-              className={`rounded-md border px-2.5 py-1 transition ${
+              className={`rounded border px-2.5 py-1 font-medium transition-colors ${
                 showAlternatives
-                  ? 'border-violet-500/40 bg-violet-500/15 text-violet-200'
-                  : 'border-slate-700 bg-slate-800 text-slate-400'
+                  ? 'border-slate-700 bg-slate-700 text-white hover:bg-slate-800'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
               }`}
             >
               {showAlternatives ? 'Hide Alternatives' : 'Show Alternatives'}
@@ -629,7 +631,7 @@ export default function RouteMap({
       {tileStatus === 'error' && (
         <div
           role="status"
-          className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200"
+          className="rounded-md border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-800"
         >
           OpenStreetMap base tiles could not be loaded (network or tile-server restriction).
           Route polylines and weather checkpoints remain interactive.
@@ -639,15 +641,15 @@ export default function RouteMap({
       {geometryWarnings.length > 0 && (
         <div
           role="alert"
-          className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs text-rose-200"
+          className="rounded-md border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-red-800"
         >
           Some route geometries could not be rendered: {geometryWarnings.join('; ')}
         </div>
       )}
 
-      <div className="relative overflow-hidden rounded-xl border border-slate-800">
+      <div className="relative overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
         {tileStatus === 'loading' && (
-          <div className="pointer-events-none absolute right-3 top-3 z-[400] rounded-full border border-slate-700 bg-slate-900/90 px-3 py-1 text-[11px] text-slate-300">
+          <div className="pointer-events-none absolute right-3 top-3 z-[400] rounded border border-slate-200 bg-white/95 px-3 py-1 text-[11px] font-medium text-slate-700 shadow-xs">
             Loading map tiles...
           </div>
         )}
@@ -659,10 +661,10 @@ export default function RouteMap({
       </div>
 
       {mapCheckpoints.length === 0 && (
-        <p className="text-xs text-slate-400">
+        <p className="text-xs text-slate-600">
           No checkpoint markers loaded for {selectedRoute?.route_name || 'this route'} yet.
-          Click <span className="font-medium text-slate-200">Load Weather Checkpoints</span>{' '}
-          or <span className="font-medium text-slate-200">Evaluate Route Recommendations</span>{' '}
+          Click <span className="font-semibold text-slate-800">Load Weather Checkpoints</span>{' '}
+          or <span className="font-semibold text-slate-800">Evaluate Route Recommendations</span>{' '}
           to plot weather checkpoints along the corridor.
         </p>
       )}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 
 import CheckpointDetailPanel from './CheckpointDetailPanel';
 import DepartureAdvisorPanel from './DepartureAdvisorPanel';
@@ -9,9 +9,10 @@ import RiskAssessmentPanel from './RiskAssessmentPanel';
 import RiskHotspotPanel from './RiskHotspotPanel';
 import RiskLegend from './RiskLegend';
 import RouteCard from './RouteCard';
-import RouteMap from './RouteMap';
 import WeatherCheckpointsPanel from './WeatherCheckpointsPanel';
 import WhatIfSimulationPanel from './WhatIfSimulationPanel';
+
+const RouteMap = lazy(() => import('./RouteMap'));
 import {
   buildScenarioMapCheckpoints,
   getScenarioRouteResult,
@@ -257,31 +258,31 @@ export default function RouteComparisonGrid({
 
   return (
     <section className="space-y-6" aria-label="Generated routes comparison">
-      <div className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/50 p-5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-5 shadow-xs sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-1 text-xs">
-          <p className="font-semibold uppercase tracking-wider text-sky-400">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             Resolved Corridor ({routeCount} {routeCount === 1 ? 'Route' : 'Routes'} Found)
           </p>
-          <p className="text-sm text-slate-200">
-            <span className="font-medium text-white">{origin?.location_name}</span>
-            <span className="mx-2 text-slate-500">→</span>
-            <span className="font-medium text-white">{destination?.location_name}</span>
+          <p className="text-sm text-slate-700">
+            <span className="font-semibold text-slate-900">{origin?.location_name}</span>
+            <span className="mx-2 text-slate-400">→</span>
+            <span className="font-semibold text-slate-900">{destination?.location_name}</span>
           </p>
-          <p className="font-mono text-[11px] text-slate-400">
+          <p className="font-mono text-[11px] text-slate-500">
             Origin ({origin?.latitude}, {origin?.longitude}) · Destination (
             {destination?.latitude}, {destination?.longitude})
           </p>
         </div>
 
-        <span className="inline-flex w-fit items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
-          Interactive Leaflet + 0–48h Heatmap
+        <span className="inline-flex w-fit items-center rounded border border-slate-200 bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700">
+          Interactive Corridor Map
         </span>
       </div>
 
       {metadata?.has_fewer_than_three_routes && metadata?.limitation_notice && (
         <div
           role="status"
-          className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200"
+          className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900"
         >
           {metadata.limitation_notice}
         </div>
@@ -340,31 +341,39 @@ export default function RouteComparisonGrid({
       )}
 
       <section
-        className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5 sm:p-6"
+        className="space-y-4 rounded-lg border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
         aria-label="Interactive route map and checkpoint inspector"
       >
         <div className="grid gap-5 lg:grid-cols-3">
           <div className="space-y-3 lg:col-span-2">
-            <RouteMap
-              routes={routes}
-              origin={origin}
-              destination={destination}
-              selectedRouteId={activeRouteId}
-              onSelectRoute={onSelectRoute}
-              weatherByRoute={weatherByRoute}
-              riskByRoute={riskByRoute}
-              recommendationData={recommendationData}
-              selectedCheckpointId={selectedCheckpointId}
-              onSelectCheckpoint={(cp) => setSelectedCheckpointId(cp.checkpoint_id)}
-              exploratoryCheckpoints={activeForecastData ? exploratoryCheckpoints : null}
-              scenarioCheckpoints={isScenarioMapMode ? scenarioMapCheckpoints : null}
-              simulationCheckpoints={isSimulationMapMode ? simulationMapCheckpoints : null}
-              viewMode={activeMapViewMode}
-              heatmapEnabled={heatmapEnabled}
-              hotspots={activeIntelligence.hotspots}
-              selectedHotspotId={selectedHotspotId}
-              onSelectHotspot={setSelectedHotspotId}
-            />
+            <Suspense
+              fallback={
+                <div className="flex h-[340px] items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-xs text-slate-600 sm:h-[440px]">
+                  Loading interactive map...
+                </div>
+              }
+            >
+              <RouteMap
+                routes={routes}
+                origin={origin}
+                destination={destination}
+                selectedRouteId={activeRouteId}
+                onSelectRoute={onSelectRoute}
+                weatherByRoute={weatherByRoute}
+                riskByRoute={riskByRoute}
+                recommendationData={recommendationData}
+                selectedCheckpointId={selectedCheckpointId}
+                onSelectCheckpoint={(cp) => setSelectedCheckpointId(cp.checkpoint_id)}
+                exploratoryCheckpoints={activeForecastData ? exploratoryCheckpoints : null}
+                scenarioCheckpoints={isScenarioMapMode ? scenarioMapCheckpoints : null}
+                simulationCheckpoints={isSimulationMapMode ? simulationMapCheckpoints : null}
+                viewMode={activeMapViewMode}
+                heatmapEnabled={heatmapEnabled}
+                hotspots={activeIntelligence.hotspots}
+                selectedHotspotId={selectedHotspotId}
+                onSelectHotspot={setSelectedHotspotId}
+              />
+            </Suspense>
             <RiskLegend
               heatmapActive={
                 (activeMapViewMode === 'exploratory' || activeMapViewMode === 'simulation') &&

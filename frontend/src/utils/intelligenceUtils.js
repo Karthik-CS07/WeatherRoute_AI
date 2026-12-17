@@ -2,17 +2,17 @@ import { CONFIDENCE_LEVEL_STYLES } from './constants.js';
 
 export const HOTSPOT_SEVERITY_STYLES = {
   SEVERE: {
-    badge: 'border-red-500/50 bg-red-500/20 text-red-200',
-    card: 'border-red-500/40 bg-red-950/25',
+    badge: 'border-red-200 bg-red-50 text-red-800',
+    card: 'border-red-200 bg-red-50/50',
     markerBg: '#dc2626',
-    markerBorder: '#fecaca',
+    markerBorder: '#ffffff',
     label: 'SEVERE HOTSPOT',
   },
   HIGH: {
-    badge: 'border-orange-500/50 bg-orange-500/20 text-orange-200',
-    card: 'border-orange-500/40 bg-orange-950/20',
+    badge: 'border-orange-200 bg-orange-50 text-orange-800',
+    card: 'border-orange-200 bg-orange-50/50',
     markerBg: '#ea580c',
-    markerBorder: '#fed7aa',
+    markerBorder: '#ffffff',
     label: 'HIGH HOTSPOT',
   },
 };

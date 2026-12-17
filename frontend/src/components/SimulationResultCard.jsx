@@ -26,72 +26,72 @@ export default function SimulationResultCard({ routeDelta }) {
     RECOMMENDATION_STATUS_STYLES.NO_RECOMMENDATION;
 
   return (
-    <article className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/70 p-4 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2.5">
+    <article className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 text-xs shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
         <div>
-          <h4 className="text-sm font-semibold text-white">{routeDelta.route_name}</h4>
-          <p className="font-mono text-[11px] text-slate-400">
+          <h4 className="text-sm font-semibold text-slate-900">{routeDelta.route_name}</h4>
+          <p className="font-mono text-[11px] tabular-nums text-slate-500">
             ID: {routeDelta.route_id} · Risk Delta:{' '}
-            <strong className="text-white">
+            <strong className="text-slate-900">
               {formatDelta(routeDelta.risk_score_change, ' pts')}
             </strong>
           </p>
         </div>
 
         <span
-          className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${outcomeStyle}`}
+          className={`rounded border px-2 py-0.5 text-[10px] font-semibold ${outcomeStyle}`}
         >
           {routeDelta.outcome_label}
         </span>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-900/60 p-3">
+        <div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
           <div className="flex items-center justify-between">
-            <span className="font-semibold uppercase tracking-wider text-slate-300">
+            <span className="font-semibold uppercase tracking-wide text-slate-600">
               BASELINE
             </span>
-            <span className="font-mono text-[10px] text-slate-400">
+            <span className="font-mono text-[10px] tabular-nums text-slate-500">
               Rank #{routeDelta.baseline_rank}
             </span>
           </div>
-          <p className="text-sm font-bold text-white">
+          <p className="text-sm font-bold tabular-nums text-slate-900">
             {routeDelta.baseline_risk_score !== null
               ? `${routeDelta.baseline_risk_score} / 100`
               : 'N/A'}
           </p>
           <span
-            className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${baseStatusStyle.badge}`}
+            className={`inline-flex rounded border px-2 py-0.5 text-[10px] font-semibold ${baseStatusStyle.badge}`}
           >
             {routeDelta.baseline_status}
           </span>
-          <div className="space-y-0.5 pt-1 text-[11px] text-slate-400">
+          <div className="space-y-0.5 pt-1 text-[11px] tabular-nums text-slate-600">
             <p>Severe: {routeDelta.baseline_severe_exposure_miles} mi</p>
             <p>High: {routeDelta.baseline_high_exposure_miles} mi</p>
             <p>Unknown: {routeDelta.baseline_unknown_exposure_miles} mi</p>
           </div>
         </div>
 
-        <div className="space-y-2 rounded-lg border border-fuchsia-500/30 bg-fuchsia-500/5 p-3">
+        <div className="space-y-2 rounded-md border border-slate-200 border-l-4 border-l-blue-700 bg-blue-50/40 p-3">
           <div className="flex items-center justify-between">
-            <span className="font-semibold uppercase tracking-wider text-fuchsia-300">
-              SIMULATED
+            <span className="font-semibold uppercase tracking-wide text-blue-800">
+              [SIMULATED]
             </span>
-            <span className="font-mono text-[10px] text-slate-300">
+            <span className="font-mono text-[10px] tabular-nums text-slate-600">
               Rank #{routeDelta.simulated_rank}
             </span>
           </div>
-          <p className="text-sm font-bold text-white">
+          <p className="text-sm font-bold tabular-nums text-slate-900">
             {routeDelta.simulated_risk_score !== null
               ? `${routeDelta.simulated_risk_score} / 100`
               : 'N/A'}
           </p>
           <span
-            className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${simStatusStyle.badge}`}
+            className={`inline-flex rounded border px-2 py-0.5 text-[10px] font-semibold ${simStatusStyle.badge}`}
           >
             {routeDelta.simulated_status}
           </span>
-          <div className="space-y-0.5 pt-1 text-[11px] text-slate-300">
+          <div className="space-y-0.5 pt-1 text-[11px] tabular-nums text-slate-700">
             <p>
               Severe: {routeDelta.simulated_severe_exposure_miles} mi (
               {formatDelta(routeDelta.severe_exposure_change_miles)})

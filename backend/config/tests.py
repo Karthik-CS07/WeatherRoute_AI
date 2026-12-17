@@ -2,6 +2,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ImproperlyConfigured
 from django.db import OperationalError
 from django.test import TestCase
@@ -51,6 +52,23 @@ class HealthCheckEndpointTests(TestCase):
         ]
         for app_name in expected_apps:
             self.assertIn(app_name, settings.INSTALLED_APPS)
+
+    def test_health_check_and_csrf_avoid_session_db_queries_when_authenticated(self):
+        user_model = get_user_model()
+        user = user_model.objects.create_user(
+            username='health_probe_user',
+            email='health@example.com',
+            password='SafeTruckPassword!2026',
+        )
+        self.client.force_login(user)
+
+        with self.assertNumQueries(0):
+            health_resp = self.client.get('/api/health/')
+        self.assertEqual(health_resp.status_code, status.HTTP_200_OK)
+
+        with self.assertNumQueries(0):
+            csrf_resp = self.client.get('/api/auth/csrf/')
+        self.assertEqual(csrf_resp.status_code, status.HTTP_200_OK)
 
 
 class DatabaseConfigAndHealthTests(TestCase):

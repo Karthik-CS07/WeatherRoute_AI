@@ -33,28 +33,31 @@ export default function SimulationComparison({ simulationData }) {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-5 space-y-4">
+      <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <span
-                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${outcomeStyle}`}
+                className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${outcomeStyle}`}
               >
                 {comparison.outcome_label}
               </span>
-              <span className="font-mono text-[11px] text-slate-400">
+              <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
+                [SIMULATED]
+              </span>
+              <span className="font-mono text-[11px] text-slate-500">
                 {simulationId}
               </span>
             </div>
-            <h4 className="text-base font-semibold text-white">{simulationName}</h4>
-            <p className="text-xs text-slate-300">{comparison.explanation}</p>
+            <h4 className="text-base font-semibold text-slate-900">{simulationName}</h4>
+            <p className="text-xs text-slate-700">{comparison.explanation}</p>
           </div>
 
           <span
-            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+            className={`rounded border px-3 py-1.5 text-xs font-semibold ${
               comparison.preferred_route_changed
-                ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
-                : 'border-slate-700 bg-slate-900 text-slate-300'
+                ? 'border-amber-200 bg-amber-50 text-amber-900'
+                : 'border-slate-200 bg-white text-slate-700'
             }`}
           >
             {comparison.preferred_route_changed
@@ -64,22 +67,24 @@ export default function SimulationComparison({ simulationData }) {
         </div>
 
         <div className="grid gap-3 text-xs sm:grid-cols-2">
-          <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3.5 space-y-1.5">
+          <div className="space-y-1.5 rounded-md border border-slate-200 bg-white p-3.5">
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-slate-300">BASELINE</span>
+              <span className="font-semibold uppercase tracking-wide text-slate-600">
+                BASELINE (ACTUAL FORECAST)
+              </span>
               <span
-                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${baseRecStyle.badge}`}
+                className={`rounded border px-2 py-0.5 text-[10px] font-semibold ${baseRecStyle.badge}`}
               >
                 {comparison.baseline_recommendation_status}
               </span>
             </div>
-            <p className="text-slate-200">
+            <p className="text-slate-700">
               Preferred Route:{' '}
-              <strong className="text-white">
+              <strong className="text-slate-900">
                 {comparison.baseline_preferred_route_id || 'None'}
               </strong>
             </p>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-slate-500">
               Profile: {baseline.load_profile} · Departure:{' '}
               {baseline.departure_datetime
                 ? formatEstimatedArrival(baseline.departure_datetime)
@@ -87,22 +92,24 @@ export default function SimulationComparison({ simulationData }) {
             </p>
           </div>
 
-          <div className="rounded-lg border border-fuchsia-500/30 bg-fuchsia-500/5 p-3.5 space-y-1.5">
+          <div className="space-y-1.5 rounded-md border border-slate-200 border-l-4 border-l-blue-700 bg-blue-50/40 p-3.5">
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-fuchsia-300">SIMULATED</span>
+              <span className="font-semibold uppercase tracking-wide text-blue-800">
+                [SIMULATED] WHAT-IF
+              </span>
               <span
-                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${simRecStyle.badge}`}
+                className={`rounded border px-2 py-0.5 text-[10px] font-semibold ${simRecStyle.badge}`}
               >
                 {comparison.simulated_recommendation_status}
               </span>
             </div>
-            <p className="text-slate-200">
+            <p className="text-slate-700">
               Preferred Route:{' '}
-              <strong className="text-white">
+              <strong className="text-slate-900">
                 {comparison.simulated_preferred_route_id || 'None'}
               </strong>
             </p>
-            <p className="text-[11px] text-slate-300">
+            <p className="text-[11px] text-slate-600">
               Profile: {simulated.load_profile} · Departure:{' '}
               {simulated.departure_datetime
                 ? formatEstimatedArrival(simulated.departure_datetime)
@@ -111,8 +118,8 @@ export default function SimulationComparison({ simulationData }) {
           </div>
         </div>
 
-        <div className="space-y-1.5 border-t border-slate-800/80 pt-3 text-xs">
-          <p className="font-semibold text-slate-200">
+        <div className="space-y-1.5 border-t border-slate-200 pt-3 text-xs">
+          <p className="font-semibold text-slate-800">
             Simulation Inputs Applied ({inputs.affected_checkpoint_count} checkpoint
             assessment(s) affected)
           </p>
@@ -121,20 +128,20 @@ export default function SimulationComparison({ simulationData }) {
               {inputs.changes_applied.map((change, idx) => (
                 <span
                   key={idx}
-                  className="rounded-md border border-fuchsia-500/30 bg-fuchsia-500/10 px-2.5 py-0.5 text-[11px] text-fuchsia-200"
+                  className="rounded border border-blue-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-blue-800"
                 >
-                  {change}
+                  [SIMULATED] {change}
                 </span>
               ))}
             </div>
           ) : (
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-slate-600">
               Baseline-equivalent run (no overrides, delay, or profile changes applied).
             </p>
           )}
         </div>
 
-        <p className="rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 text-[11px] text-slate-400">
+        <p className="rounded border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-600">
           {disclaimer}
         </p>
       </div>

@@ -1,13 +1,28 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 
 import Header from './components/Header';
 import { useAuth } from './hooks/useAuth';
 import { useBackendHealth } from './hooks/useBackendHealth';
-import DashboardPage from './pages/DashboardPage';
-import HistoryPage from './pages/HistoryPage';
-import LoginPage from './pages/LoginPage';
-import RegisterPage from './pages/RegisterPage';
 import { normalizeAppPath } from './utils/authUtils';
+
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const HistoryPage = lazy(() => import('./pages/HistoryPage'));
+const LoginPage = lazy(() => import('./pages/LoginPage'));
+const RegisterPage = lazy(() => import('./pages/RegisterPage'));
+
+function PageLoadingFallback({ label = 'Loading view...' }) {
+  return (
+    <main className="mx-auto flex min-h-[calc(100vh-80px)] max-w-md flex-col justify-center px-6 py-10">
+      <div
+        role="status"
+        className="rounded-lg border border-slate-200 bg-white p-8 text-center text-sm text-slate-600 shadow-xs"
+      >
+        <div className="mx-auto mb-3 h-6 w-6 animate-spin rounded-full border-2 border-blue-700 border-t-transparent" />
+        <p className="font-semibold text-slate-900">{label}</p>
+      </div>
+    </main>
+  );
+}
 
 function App() {
   const health = useBackendHealth();
@@ -38,7 +53,6 @@ function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // Enforce protected routes and auth redirects cleanly.
   useEffect(() => {
     if (auth.status === 'unauthenticated') {
       if (currentPath !== '/login' && currentPath !== '/register') {
@@ -74,7 +88,7 @@ function App() {
   const displayedNotice = auth.authNotice || loginNotice;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    <div className="min-h-screen bg-slate-50 text-slate-900">
       <Header
         connectionStatus={health.status}
         authStatus={auth.status}
@@ -88,47 +102,44 @@ function App() {
       />
 
       {auth.status === 'loading' ? (
-        <main className="mx-auto flex min-h-[calc(100vh-88px)] max-w-md flex-col justify-center px-6 py-10">
-          <div
-            role="status"
-            className="rounded-2xl border border-slate-800 bg-slate-900/70 p-8 text-center text-sm text-slate-300"
-          >
-            <div className="mx-auto mb-3 h-7 w-7 animate-spin rounded-full border-2 border-sky-400 border-t-transparent" />
-            <p className="font-semibold text-white">Verifying secure session...</p>
-            <p className="mt-1 text-xs text-slate-400">
-              Checking authenticated session with WeatherRoute AI backend.
-            </p>
-          </div>
-        </main>
-      ) : auth.status === 'unauthenticated' ? (
-        currentPath === '/register' ? (
-          <RegisterPage
-            onRegister={handleRegisterSuccess}
-            onNavigateLogin={() => navigate('/login')}
-          />
-        ) : (
-          <LoginPage
-            onLogin={handleLoginSuccess}
-            onNavigateRegister={() => {
-              setLoginNotice(null);
-              auth.clearAuthNotice();
-              navigate('/register');
-            }}
-            initialUsername={registeredUsername}
-            noticeMessage={displayedNotice}
-            onClearNotice={() => {
-              setLoginNotice(null);
-              auth.clearAuthNotice();
-            }}
-          />
-        )
-      ) : currentPath === '/history' ? (
-        <HistoryPage
-          user={auth.user}
-          onBackToDashboard={() => navigate('/')}
-        />
+        <PageLoadingFallback label="Verifying active session..." />
       ) : (
-        <DashboardPage health={health} user={auth.user} onNavigateHistory={() => navigate('/history')} />
+        <Suspense fallback={<PageLoadingFallback label="Loading WeatherRoute AI module..." />}>
+          {auth.status === 'unauthenticated' ? (
+            currentPath === '/register' ? (
+              <RegisterPage
+                onRegister={handleRegisterSuccess}
+                onNavigateLogin={() => navigate('/login')}
+              />
+            ) : (
+              <LoginPage
+                onLogin={handleLoginSuccess}
+                onNavigateRegister={() => {
+                  setLoginNotice(null);
+                  auth.clearAuthNotice();
+                  navigate('/register');
+                }}
+                initialUsername={registeredUsername}
+                noticeMessage={displayedNotice}
+                onClearNotice={() => {
+                  setLoginNotice(null);
+                  auth.clearAuthNotice();
+                }}
+              />
+            )
+          ) : currentPath === '/history' ? (
+            <HistoryPage
+              user={auth.user}
+              onBackToDashboard={() => navigate('/')}
+            />
+          ) : (
+            <DashboardPage
+              health={health}
+              user={auth.user}
+              onNavigateHistory={() => navigate('/history')}
+            />
+          )}
+        </Suspense>
       )}
     </div>
   );

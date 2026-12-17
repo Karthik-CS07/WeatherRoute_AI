@@ -27,8 +27,9 @@ def _extract_error_message(errors):
 
 
 class CsrfTokenView(APIView):
-    """GET /api/auth/csrf/ — Issue CSRF cookie and token for browser clients."""
+    """GET /api/auth/csrf/ — Issue CSRF cookie and token without unnecessary session DB writes."""
 
+    authentication_classes = []
     permission_classes = [AllowAny]
 
     @method_decorator(ensure_csrf_cookie)

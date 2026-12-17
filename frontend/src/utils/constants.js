@@ -1,7 +1,7 @@
 export const APP_INFO = {
   name: 'WeatherRoute AI',
-  tagline: 'Intelligent Weather-Aware Truck Routing & Transportation Safety Platform',
-  phase: 'Phase 12 – Authentication & User History',
+  tagline: 'Weather-Aware Truck Routing & Transportation Operations Platform',
+  phase: 'Enterprise Edition',
 };
 
 export const LOAD_PROFILES = [
@@ -29,73 +29,73 @@ export const LOAD_PROFILES = [
 
 export const RISK_LEVEL_STYLES = {
   LOW: {
-    badge: 'border-green-500/40 bg-green-500/15 text-green-300',
-    tile: 'border-green-500/30 bg-green-500/10 text-green-300',
+    badge: 'border-emerald-200 bg-emerald-50 text-emerald-800',
+    tile: 'border-emerald-200 bg-emerald-50 text-emerald-900',
   },
   MODERATE: {
-    badge: 'border-yellow-500/40 bg-yellow-500/15 text-yellow-300',
-    tile: 'border-yellow-500/30 bg-yellow-500/10 text-yellow-300',
+    badge: 'border-amber-200 bg-amber-50 text-amber-900',
+    tile: 'border-amber-200 bg-amber-50 text-amber-900',
   },
   HIGH: {
-    badge: 'border-orange-500/40 bg-orange-500/15 text-orange-300',
-    tile: 'border-orange-500/30 bg-orange-500/10 text-orange-300',
+    badge: 'border-orange-200 bg-orange-50 text-orange-900',
+    tile: 'border-orange-200 bg-orange-50 text-orange-900',
   },
   SEVERE: {
-    badge: 'border-red-500/40 bg-red-500/15 text-red-300',
-    tile: 'border-red-500/30 bg-red-500/10 text-red-300',
+    badge: 'border-red-200 bg-red-50 text-red-900',
+    tile: 'border-red-200 bg-red-50 text-red-900',
   },
   UNKNOWN: {
-    badge: 'border-slate-600 bg-slate-700/40 text-slate-300',
-    tile: 'border-slate-700 bg-slate-800/60 text-slate-300',
+    badge: 'border-slate-300 bg-slate-100 text-slate-700',
+    tile: 'border-slate-300 bg-slate-100 text-slate-800',
   },
 };
 
 export const RECOMMENDATION_STATUS_STYLES = {
   RECOMMENDED: {
-    badge: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
-    panel: 'border-emerald-500/30 bg-emerald-500/5',
+    badge: 'border-emerald-200 bg-emerald-50 text-emerald-800',
+    panel: 'border-emerald-200 bg-emerald-50/60',
     label: 'Recommended',
   },
   CONDITIONAL: {
-    badge: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
-    panel: 'border-amber-500/30 bg-amber-500/5',
+    badge: 'border-amber-200 bg-amber-50 text-amber-900',
+    panel: 'border-amber-200 bg-amber-50/60',
     label: 'Conditional',
   },
   NO_RECOMMENDATION: {
-    badge: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
-    panel: 'border-rose-500/30 bg-rose-500/5',
+    badge: 'border-red-200 bg-red-50 text-red-800',
+    panel: 'border-red-200 bg-red-50/60',
     label: 'No Recommendation',
   },
 };
 
 export const CONFIDENCE_LEVEL_STYLES = {
   HIGH: {
-    badge: 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200',
-    panel: 'border-cyan-500/30 bg-cyan-500/5',
+    badge: 'border-blue-200 bg-blue-50 text-blue-800',
+    panel: 'border-slate-200 bg-white',
     label: 'High Confidence',
   },
   MODERATE: {
-    badge: 'border-indigo-500/40 bg-indigo-500/15 text-indigo-200',
-    panel: 'border-indigo-500/30 bg-indigo-500/5',
+    badge: 'border-slate-300 bg-slate-100 text-slate-800',
+    panel: 'border-slate-200 bg-white',
     label: 'Moderate Confidence',
   },
   LOW: {
-    badge: 'border-amber-500/40 bg-amber-500/15 text-amber-200',
-    panel: 'border-amber-500/30 bg-amber-500/5',
+    badge: 'border-amber-200 bg-amber-50 text-amber-900',
+    panel: 'border-amber-200 bg-amber-50/40',
     label: 'Low Confidence',
   },
   UNAVAILABLE: {
-    badge: 'border-slate-600 bg-slate-800/80 text-slate-300',
-    panel: 'border-slate-700 bg-slate-900/70',
+    badge: 'border-slate-300 bg-slate-100 text-slate-600',
+    panel: 'border-slate-200 bg-slate-50',
     label: 'Unavailable',
   },
 };
 
 export const SIMULATION_OUTCOME_STYLES = {
-  IMPROVED: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
-  WORSENED: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
-  UNCHANGED: 'border-slate-600 bg-slate-700/40 text-slate-300',
-  'INSUFFICIENT DATA': 'border-amber-500/40 bg-amber-500/15 text-amber-300',
+  IMPROVED: 'border-emerald-200 bg-emerald-50 text-emerald-800',
+  WORSENED: 'border-red-200 bg-red-50 text-red-800',
+  UNCHANGED: 'border-slate-300 bg-slate-100 text-slate-700',
+  'INSUFFICIENT DATA': 'border-amber-200 bg-amber-50 text-amber-900',
 };
 
 export const SIMULATION_DELAY_OPTIONS = [0, 1, 2, 4, 6];

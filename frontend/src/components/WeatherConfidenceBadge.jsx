@@ -13,13 +13,13 @@ export default function WeatherConfidenceBadge({
   return (
     <span
       title="Weather-data confidence measures forecast completeness and freshness, not road safety."
-      className={`inline-flex items-center gap-1 rounded-full border font-semibold ${style.badge} ${
-        compact ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-0.5 text-[11px]'
+      className={`inline-flex items-center gap-1 rounded border font-semibold ${style.badge} ${
+        compact ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-0.5 text-xs'
       }`}
     >
       <span>Data Confidence: {confidenceLevel}</span>
       {confidenceScore !== null && confidenceScore !== undefined && (
-        <span className="font-mono">({confidenceScore}/100)</span>
+        <span className="font-mono tabular-nums">({confidenceScore}/100)</span>
       )}
     </span>
   );
