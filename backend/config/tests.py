@@ -16,6 +16,7 @@ from config.db_config import (
     sanitize_database_error,
 )
 from config.exceptions import custom_exception_handler
+from config.settings import build_security_and_api_config
 
 
 class HealthCheckEndpointTests(TestCase):
@@ -196,3 +197,50 @@ class DatabaseConfigAndHealthTests(TestCase):
             )
             self.assertEqual(broken_resp.status_code, status.HTTP_400_BAD_REQUEST)
             self.assertEqual(broken_resp.json()['status'], 'error')
+
+
+class RenderProductionSettingsTests(TestCase):
+    """Phase 16 tests for conditional DEBUG=False HTTPS, cross-site cookie, static, and DRF settings."""
+
+    def test_production_defaults_enable_https_cross_site_cookies_and_json_only(self):
+        cfg = build_security_and_api_config(
+            debug=False,
+            env={
+                'CORS_ALLOWED_ORIGINS': 'https://weatherroute.vercel.app/,*',
+                'CSRF_TRUSTED_ORIGINS': 'https://weatherroute.vercel.app/',
+            },
+        )
+        self.assertEqual(cfg['CORS_ALLOWED_ORIGINS'], ['https://weatherroute.vercel.app'])
+        self.assertEqual(cfg['CSRF_TRUSTED_ORIGINS'], ['https://weatherroute.vercel.app'])
+        self.assertFalse(cfg['CORS_ALLOW_ALL_ORIGINS'])
+        self.assertTrue(cfg['CORS_ALLOW_CREDENTIALS'])
+
+        self.assertEqual(cfg['SECURE_PROXY_SSL_HEADER'], ('HTTP_X_FORWARDED_PROTO', 'https'))
+        self.assertTrue(cfg['SECURE_SSL_REDIRECT'])
+        self.assertEqual(cfg['SECURE_HSTS_SECONDS'], 31536000)
+        self.assertFalse(cfg['SECURE_HSTS_INCLUDE_SUBDOMAINS'])
+        self.assertTrue(cfg['SECURE_CONTENT_TYPE_NOSNIFF'])
+
+        self.assertTrue(cfg['SESSION_COOKIE_SECURE'])
+        self.assertTrue(cfg['CSRF_COOKIE_SECURE'])
+        self.assertEqual(cfg['SESSION_COOKIE_SAMESITE'], 'None')
+        self.assertEqual(cfg['CSRF_COOKIE_SAMESITE'], 'None')
+        self.assertEqual(cfg['DRF_RENDERER_CLASSES'], ['rest_framework.renderers.JSONRenderer'])
+
+    def test_local_dev_preserves_http_lax_cookies_and_browsable_api(self):
+        cfg = build_security_and_api_config(debug=True, env={})
+        self.assertIsNone(cfg['SECURE_PROXY_SSL_HEADER'])
+        self.assertFalse(cfg['SECURE_SSL_REDIRECT'])
+        self.assertEqual(cfg['SECURE_HSTS_SECONDS'], 0)
+        self.assertFalse(cfg['SESSION_COOKIE_SECURE'])
+        self.assertFalse(cfg['CSRF_COOKIE_SECURE'])
+        self.assertEqual(cfg['SESSION_COOKIE_SAMESITE'], 'Lax')
+        self.assertEqual(cfg['CSRF_COOKIE_SAMESITE'], 'Lax')
+        self.assertIn('rest_framework.renderers.BrowsableAPIRenderer', cfg['DRF_RENDERER_CLASSES'])
+
+    def test_static_root_and_whitenoise_middleware_configured(self):
+        self.assertIn('whitenoise.middleware.WhiteNoiseMiddleware', settings.MIDDLEWARE)
+        sec_idx = settings.MIDDLEWARE.index('django.middleware.security.SecurityMiddleware')
+        wn_idx = settings.MIDDLEWARE.index('whitenoise.middleware.WhiteNoiseMiddleware')
+        self.assertEqual(wn_idx, sec_idx + 1)
+        self.assertTrue(str(settings.STATIC_ROOT).endswith('staticfiles'))

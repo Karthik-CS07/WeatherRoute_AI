@@ -27,6 +27,8 @@ dist/
 build/
 frontend/dist/
 frontend/build/
+staticfiles/
+backend/staticfiles/
 
 # Local database files
 *.sqlite3

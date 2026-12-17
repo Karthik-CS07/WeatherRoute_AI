@@ -14,16 +14,126 @@ from config.db_config import build_database_config
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Load environment variables from backend/.env when present.
+# Load environment variables from backend/.env when present (never overrides deployed env vars).
 load_dotenv(BASE_DIR / '.env')
 
-
-def _parse_csv_env(name, default=''):
-    raw_value = os.getenv(name, default)
-    return [item.strip() for item in raw_value.split(',') if item.strip()]
+TRUE_ENV_VALUES = ('1', 'true', 'yes', 'on')
 
 
-DEBUG = os.getenv('DEBUG', 'True').strip().lower() in ('1', 'true', 'yes', 'on')
+def _parse_csv_env(name, default='', env=None):
+    env_map = os.environ if env is None else env
+    raw_value = env_map.get(name)
+    if raw_value is None:
+        raw_value = default
+    return [item.strip() for item in str(raw_value).split(',') if item.strip()]
+
+
+def _parse_origins_env(name, default='', env=None):
+    """Parse origin URLs safely: strip trailing slashes and forbid wildcard '*' origins."""
+    parsed = []
+    for item in _parse_csv_env(name, default, env=env):
+        normalized = item.rstrip('/')
+        if not normalized or normalized == '*':
+            continue
+        parsed.append(normalized)
+    return parsed
+
+
+def _parse_bool_env(name, default=False, env=None):
+    env_map = os.environ if env is None else env
+    raw = env_map.get(name)
+    if raw is None or str(raw).strip() == '':
+        return default
+    return str(raw).strip().lower() in TRUE_ENV_VALUES
+
+
+def _parse_int_env(name, default=0, env=None):
+    env_map = os.environ if env is None else env
+    raw = env_map.get(name)
+    if raw is None or str(raw).strip() == '':
+        return default
+    try:
+        return int(str(raw).strip())
+    except ValueError:
+        return default
+
+
+def build_security_and_api_config(debug, env=None):
+    """Build CORS, CSRF, cookie, reverse-proxy HTTPS, and DRF settings for dev vs Render prod."""
+    env_map = os.environ if env is None else env
+
+    cors_allowed_origins = _parse_origins_env(
+        'CORS_ALLOWED_ORIGINS',
+        'http://localhost:5173,http://127.0.0.1:5173',
+        env=env_map,
+    )
+    csrf_trusted_origins = _parse_origins_env(
+        'CSRF_TRUSTED_ORIGINS',
+        'http://localhost:5173,http://127.0.0.1:5173',
+        env=env_map,
+    )
+
+    session_cookie_secure = _parse_bool_env(
+        'SESSION_COOKIE_SECURE',
+        default=not debug,
+        env=env_map,
+    )
+    csrf_cookie_secure = _parse_bool_env(
+        'CSRF_COOKIE_SECURE',
+        default=not debug,
+        env=env_map,
+    )
+
+    default_samesite = 'Lax' if debug else 'None'
+    session_cookie_samesite = (
+        (env_map.get('SESSION_COOKIE_SAMESITE') or default_samesite).strip() or default_samesite
+    )
+    csrf_cookie_samesite = (
+        (env_map.get('CSRF_COOKIE_SAMESITE') or default_samesite).strip() or default_samesite
+    )
+
+    renderers = ['rest_framework.renderers.JSONRenderer']
+    if debug:
+        renderers.append('rest_framework.renderers.BrowsableAPIRenderer')
+
+    if not debug:
+        secure_proxy_ssl_header = ('HTTP_X_FORWARDED_PROTO', 'https')
+        secure_ssl_redirect = _parse_bool_env('SECURE_SSL_REDIRECT', default=True, env=env_map)
+        secure_hsts_seconds = max(0, _parse_int_env('SECURE_HSTS_SECONDS', 31536000, env=env_map))
+        secure_hsts_include_subdomains = _parse_bool_env(
+            'SECURE_HSTS_INCLUDE_SUBDOMAINS', default=False, env=env_map
+        )
+        secure_hsts_preload = _parse_bool_env('SECURE_HSTS_PRELOAD', default=False, env=env_map)
+    else:
+        secure_proxy_ssl_header = None
+        secure_ssl_redirect = False
+        secure_hsts_seconds = 0
+        secure_hsts_include_subdomains = False
+        secure_hsts_preload = False
+
+    return {
+        'CORS_ALLOWED_ORIGINS': cors_allowed_origins,
+        'CORS_ALLOW_ALL_ORIGINS': False,
+        'CORS_ALLOW_CREDENTIALS': True,
+        'CSRF_TRUSTED_ORIGINS': csrf_trusted_origins,
+        'SESSION_COOKIE_HTTPONLY': True,
+        'SESSION_COOKIE_SAMESITE': session_cookie_samesite,
+        'SESSION_COOKIE_SECURE': session_cookie_secure,
+        'SESSION_COOKIE_AGE': _parse_int_env('SESSION_COOKIE_AGE', 86400, env=env_map),
+        'CSRF_COOKIE_HTTPONLY': False,
+        'CSRF_COOKIE_SAMESITE': csrf_cookie_samesite,
+        'CSRF_COOKIE_SECURE': csrf_cookie_secure,
+        'SECURE_PROXY_SSL_HEADER': secure_proxy_ssl_header,
+        'SECURE_SSL_REDIRECT': secure_ssl_redirect,
+        'SECURE_HSTS_SECONDS': secure_hsts_seconds,
+        'SECURE_HSTS_INCLUDE_SUBDOMAINS': secure_hsts_include_subdomains,
+        'SECURE_HSTS_PRELOAD': secure_hsts_preload,
+        'SECURE_CONTENT_TYPE_NOSNIFF': True,
+        'DRF_RENDERER_CLASSES': renderers,
+    }
+
+
+DEBUG = _parse_bool_env('DEBUG', default=True)
 
 SECRET_KEY = os.getenv('SECRET_KEY')
 if not SECRET_KEY:
@@ -62,6 +172,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'config.middleware.StatelessAwareSessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -122,9 +233,22 @@ USE_I18N = True
 USE_TZ = True
 
 
-# Static files
+# Static files (WhiteNoise for reliable Django Admin assets on Render)
 
-STATIC_URL = 'static/'
+STATIC_URL = '/static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+STORAGES = {
+    'default': {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+    },
+    'staticfiles': {
+        'BACKEND': (
+            'whitenoise.storage.CompressedManifestStaticFilesStorage'
+            if not DEBUG
+            else 'django.contrib.staticfiles.storage.StaticFilesStorage'
+        ),
+    },
+}
 
 
 # Default primary key field type
@@ -132,13 +256,12 @@ STATIC_URL = 'static/'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 
+_security_api_cfg = build_security_and_api_config(DEBUG)
+
 # Django REST Framework
 
 REST_FRAMEWORK = {
-    'DEFAULT_RENDERER_CLASSES': [
-        'rest_framework.renderers.JSONRenderer',
-        'rest_framework.renderers.BrowsableAPIRenderer',
-    ],
+    'DEFAULT_RENDERER_CLASSES': _security_api_cfg['DRF_RENDERER_CLASSES'],
     'DEFAULT_AUTHENTICATION_CLASSES': [
         'accounts.authentication.CsrfSessionAuthentication',
     ],
@@ -149,32 +272,30 @@ REST_FRAMEWORK = {
 }
 
 
-# CORS, CSRF, and Session Cookie configuration
+# CORS, CSRF, Session Cookie, and HTTPS Reverse-Proxy Security
 
-CORS_ALLOWED_ORIGINS = _parse_csv_env(
-    'CORS_ALLOWED_ORIGINS',
-    'http://localhost:5173,http://127.0.0.1:5173',
-)
-CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOWED_ORIGINS = _security_api_cfg['CORS_ALLOWED_ORIGINS']
+CORS_ALLOW_ALL_ORIGINS = _security_api_cfg['CORS_ALLOW_ALL_ORIGINS']
+CORS_ALLOW_CREDENTIALS = _security_api_cfg['CORS_ALLOW_CREDENTIALS']
 
-CSRF_TRUSTED_ORIGINS = _parse_csv_env(
-    'CSRF_TRUSTED_ORIGINS',
-    'http://localhost:5173,http://127.0.0.1:5173',
-)
+CSRF_TRUSTED_ORIGINS = _security_api_cfg['CSRF_TRUSTED_ORIGINS']
 
-SESSION_COOKIE_HTTPONLY = True
-SESSION_COOKIE_SAMESITE = os.getenv('SESSION_COOKIE_SAMESITE', 'Lax').strip() or 'Lax'
-SESSION_COOKIE_SECURE = (
-    os.getenv('SESSION_COOKIE_SECURE', 'False').strip().lower() in ('1', 'true', 'yes', 'on')
-)
-SESSION_COOKIE_AGE = int(os.getenv('SESSION_COOKIE_AGE', '86400'))
+SESSION_COOKIE_HTTPONLY = _security_api_cfg['SESSION_COOKIE_HTTPONLY']
+SESSION_COOKIE_SAMESITE = _security_api_cfg['SESSION_COOKIE_SAMESITE']
+SESSION_COOKIE_SECURE = _security_api_cfg['SESSION_COOKIE_SECURE']
+SESSION_COOKIE_AGE = _security_api_cfg['SESSION_COOKIE_AGE']
 SESSION_SAVE_EVERY_REQUEST = True
 
-CSRF_COOKIE_HTTPONLY = False
-CSRF_COOKIE_SAMESITE = os.getenv('CSRF_COOKIE_SAMESITE', 'Lax').strip() or 'Lax'
-CSRF_COOKIE_SECURE = (
-    os.getenv('CSRF_COOKIE_SECURE', 'False').strip().lower() in ('1', 'true', 'yes', 'on')
-)
+CSRF_COOKIE_HTTPONLY = _security_api_cfg['CSRF_COOKIE_HTTPONLY']
+CSRF_COOKIE_SAMESITE = _security_api_cfg['CSRF_COOKIE_SAMESITE']
+CSRF_COOKIE_SECURE = _security_api_cfg['CSRF_COOKIE_SECURE']
+
+SECURE_PROXY_SSL_HEADER = _security_api_cfg['SECURE_PROXY_SSL_HEADER']
+SECURE_SSL_REDIRECT = _security_api_cfg['SECURE_SSL_REDIRECT']
+SECURE_HSTS_SECONDS = _security_api_cfg['SECURE_HSTS_SECONDS']
+SECURE_HSTS_INCLUDE_SUBDOMAINS = _security_api_cfg['SECURE_HSTS_INCLUDE_SUBDOMAINS']
+SECURE_HSTS_PRELOAD = _security_api_cfg['SECURE_HSTS_PRELOAD']
+SECURE_CONTENT_TYPE_NOSNIFF = _security_api_cfg['SECURE_CONTENT_TYPE_NOSNIFF']
 
 
 # Mapbox API configuration (server-side only; never expose to frontend)
@@ -191,5 +312,3 @@ OPEN_METEO_FORECAST_URL = os.getenv(
 ).strip()
 OPEN_METEO_TIMEOUT_SECONDS = int(os.getenv('OPEN_METEO_TIMEOUT_SECONDS', '10'))
 OPEN_METEO_CACHE_TTL_SECONDS = int(os.getenv('OPEN_METEO_CACHE_TTL_SECONDS', '900'))
-
-

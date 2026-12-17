@@ -515,6 +515,21 @@ python manage.py check --database default
 
 ---
 
+## Render Production Readiness Configuration (Phase 16)
+
+- **HTTPS, Reverse Proxy & Cross-Site Auth (`backend/config/settings.py`):**
+  - When `DEBUG=False`, Django automatically enables `SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')`, `SECURE_SSL_REDIRECT=True`, `SECURE_HSTS_SECONDS=31536000` (with subdomain inclusion disabled for shared platform domains), `SESSION_COOKIE_SECURE=True`, `CSRF_COOKIE_SECURE=True`, and defaults `SESSION_COOKIE_SAMESITE` / `CSRF_COOKIE_SAMESITE` to `'None'` for separate Vercel frontend + Render backend origins (while preserving `HTTP`/`SameSite=Lax` when `DEBUG=True`).
+  - Wildcard `*` CORS origins are rejected alongside `CORS_ALLOW_CREDENTIALS = True`, and trailing slashes in `CORS_ALLOWED_ORIGINS` / `CSRF_TRUSTED_ORIGINS` are stripped automatically.
+  - DRF `BrowsableAPIRenderer` is automatically disabled when `DEBUG=False` (retaining strict `JSONRenderer` responses).
+- **Static Files (`WhiteNoise`):**
+  - Configured `STATIC_ROOT = BASE_DIR / 'staticfiles'`, `whitenoise==6.12.0` (`WhiteNoiseMiddleware` immediately after `SecurityMiddleware`), and `CompressedManifestStaticFilesStorage` when `DEBUG=False`.
+- **Render Build & Start Commands (Root Directory: `backend`, `PYTHON_VERSION=3.11.9`):**
+  - **Build Command:** `pip install -r requirements.txt && python manage.py collectstatic --noinput`
+  - **Start Command:** `gunicorn config.wsgi:application`
+  - **Pre-Deploy / Migration Command:** `python manage.py migrate`
+
+---
+
 ## Running Tests & Checks
 
 ### Backend Tests (All Apps or Specific App)
