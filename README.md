@@ -6,11 +6,10 @@
 
 WeatherRoute AI is a full-stack transportation safety platform designed to evaluate weather hazards along commercial truck routes and support safer routing and dispatch decisions.
 
-**Current Scope (Phase 11 – Risk Hotspot Intelligence & Weather Data Confidence):**
-- React.js + Vite + Tailwind CSS + **Leaflet + OpenStreetMap** interactive map with route planning, Open-Meteo checkpoint weather, load-sensitive risk scoring, route recommendations, interactive 0–48h forecast slider + heatmap, Smart Departure Time Advisor (`0h`–`+12h`), What-If Simulation Engine (`simulations`), and **Risk Hotspot Intelligence & Weather Data Confidence** overlays.
-- Django + Django REST Framework backend connected to **Neon PostgreSQL** via `DATABASE_URL` (SSL required, `psycopg2-binary`, connection health checks, SQLite fallback only when `DATABASE_URL` is unset), integrating Mapbox Geocoding/Directions, Open-Meteo Forecast API, `risk_engine` (with hotspot clustering), `weather` (with independent data confidence engine), `recommendations`, departure advisor, and `simulations`.
+**Current Scope (Phase 12 – Authentication & User History):**
+- React.js + Vite + Tailwind CSS + **Leaflet + OpenStreetMap** interactive map with protected route planning, Open-Meteo checkpoint weather, load-sensitive risk scoring, route recommendations, interactive 0–48h forecast slider + heatmap, Smart Departure Time Advisor (`0h`–`+12h`), What-If Simulation Engine, Risk Hotspot & Data Confidence intelligence, **Session Authentication** (`/login`, `/register`, logout), and **Personal History Dashboard** (`/history`).
+- Django + Django REST Framework backend connected to **Neon PostgreSQL** via `DATABASE_URL` (`psycopg2-binary`), featuring `accounts` (HttpOnly session cookies, CSRF protection, Django PBKDF2 password hashing, non-enumerating login errors), `history` (`RouteHistory`, `RecommendationHistory`, `SimulationHistory` with per-user ownership isolation & deduplication), plus Mapbox, Open-Meteo, `risk_engine`, `recommendations`, departure advisor, and `simulations`.
 - *Decision-Support Disclaimer:* WeatherRoute AI provides weather-based decision-support suggestions and is **not** a guarantee of road safety, truck-legal routing, or a replacement for official DOT advisories, road restrictions, vehicle safety procedures, or professional driver judgment.
-- *Scheduled for later phases:* authentication and saved route history.
 
 ---
 
@@ -106,7 +105,13 @@ Default contents:
 SECRET_KEY=replace_with_your_secret
 DEBUG=True
 ALLOWED_HOSTS=localhost,127.0.0.1
-CORS_ALLOWED_ORIGINS=http://localhost:5173
+CORS_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+CSRF_TRUSTED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+SESSION_COOKIE_SECURE=False
+CSRF_COOKIE_SECURE=False
+SESSION_COOKIE_SAMESITE=Lax
+CSRF_COOKIE_SAMESITE=Lax
+SESSION_COOKIE_AGE=86400
 MAPBOX_ACCESS_TOKEN=your_actual_mapbox_token
 
 # Neon PostgreSQL (recommended): overrides DB_ENGINE and enforces SSL
@@ -443,6 +448,31 @@ python manage.py check --database default
 
 ---
 
+## Authentication & User History (Phase 12)
+
+- **Authentication Architecture (`backend/accounts/`):**
+  - Uses Django's built-in `User` model with PBKDF2 password hashing and `HttpOnly`, `SameSite=Lax` session cookies (`SESSION_COOKIE_HTTPONLY=True`, configurable `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE`, `SESSION_COOKIE_AGE`).
+  - CSRF protection is enforced via `accounts.authentication.CsrfSessionAuthentication` (`401 Unauthorized` when unauthenticated; `403 Forbidden` on missing/invalid CSRF token) and `CSRF_TRUSTED_ORIGINS` + `CORS_ALLOW_CREDENTIALS=True`.
+  - In local Vite development (`frontend/vite.config.js`), `/api` proxies seamlessly to `http://127.0.0.1:8000` so session & CSRF cookies remain same-origin without storing any credentials or session IDs in `localStorage`.
+  - Failed login attempts always return a generic `"Invalid username or password."` error without revealing whether a username or email exists. Newly registered users default to `is_staff=False` and `is_superuser=False`.
+- **Auth Endpoints:**
+  - `GET /api/auth/csrf/` — Issues CSRF cookie and returns `csrfToken`.
+  - `POST /api/auth/register/` — Validates `username`, `email`, `password`, and `confirm_password` against uniqueness and Django password validators (`201 Created`).
+  - `POST /api/auth/login/` — Authenticates credentials and creates an `HttpOnly` session (`200 OK`).
+  - `POST /api/auth/logout/` — Invalidates the active session (`200 OK`).
+  - `GET /api/auth/me/` — Returns current user details (`200 OK`) or `401 Unauthorized` when unauthenticated/expired.
+- **Persistent User History (`backend/history/`):**
+  - Stores compact, PostgreSQL-backed `RouteHistory`, `RecommendationHistory`, and `SimulationHistory` models (`JSONField`, composite `(user, -created_at)` and `(user, request_hash)` indexes, snapshot size limits, and 120-second duplicate request deduplication without saving raw multi-thousand-point route geometries or sensitive tokens).
+  - Automatically persists completed route evaluations, recommendation evaluations, and What-If simulations when the caller is authenticated (failed or guest operations never write to another user's history).
+- **History Endpoints (All require authentication & enforce strict `user=request.user` ownership):**
+  - `GET /api/history/summary/` — Per-user counts and latest records.
+  - `GET /api/history/routes/` — Paginated route history (`?page=1&page_size=10`).
+  - `GET / DELETE /api/history/routes/{id}/` — Inspect or delete an owned route history record (`404 Not Found` if unowned/missing).
+  - `GET /api/history/recommendations/` & `DELETE /api/history/recommendations/{id}/`
+  - `GET /api/history/simulations/` & `DELETE /api/history/simulations/{id}/`
+
+---
+
 ## Running Tests & Checks
 
 ### Backend Tests (All Apps or Specific App)
@@ -453,6 +483,7 @@ cd backend
 python manage.py test
 python manage.py test --keepdb
 python manage.py test config -v 2
+python manage.py test accounts history -v 2
 python manage.py test risk_engine -v 2
 python manage.py test recommendations -v 2
 python manage.py test simulations -v 2

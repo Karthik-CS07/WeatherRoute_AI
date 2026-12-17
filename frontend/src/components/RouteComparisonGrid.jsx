@@ -465,7 +465,12 @@ export default function RouteComparisonGrid({
         onRunSimulation={(payload) => {
           departureAdvisorState?.exitScenarioView();
           forecastState?.setViewMode('eta');
-          return onRunSimulation?.(payload);
+          return onRunSimulation?.({
+            ...payload,
+            origin: origin?.location_name || '',
+            destination: destination?.location_name || '',
+            routeHistoryId: result?.route_history_id || null,
+          });
         }}
         onEnterSimulationView={() => {
           departureAdvisorState?.exitScenarioView();
@@ -487,7 +492,15 @@ export default function RouteComparisonGrid({
         onAssessRisk={() =>
           selectedRoute &&
           selectedWeatherState?.data?.checkpoints &&
-          onAssessRisk(selectedRoute.route_id, selectedWeatherState.data.checkpoints)
+          onAssessRisk(selectedRoute.route_id, selectedWeatherState.data.checkpoints, null, {
+            origin: origin?.location_name || '',
+            destination: destination?.location_name || '',
+            departureDatetime,
+            routeHistoryId: result?.route_history_id || null,
+            routeName: selectedRoute.route_name,
+            distanceMiles: selectedRoute.distance_miles,
+            durationMinutes: selectedRoute.duration_minutes,
+          })
         }
       />
 

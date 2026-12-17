@@ -22,6 +22,9 @@ export function useRouteRecommendations() {
     riskByRoute,
     onWeatherLoaded,
     onRiskLoaded,
+    origin,
+    destination,
+    routeHistoryId,
   }) => {
     if (!Array.isArray(routes) || routes.length === 0) {
       setStatus('error');
@@ -93,6 +96,10 @@ export function useRouteRecommendations() {
       const evaluation = await evaluateRouteRecommendations({
         routes: preparedRoutes,
         loadProfile,
+        origin,
+        destination,
+        departureDatetime,
+        routeHistoryId,
       });
 
       setData(evaluation);

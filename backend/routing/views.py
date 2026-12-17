@@ -6,6 +6,10 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from history.services.history_service import (
+    build_compact_route_summary,
+    save_route_history,
+)
 from routing.exceptions import RoutingError
 from routing.serializers import (
     GeocodeQuerySerializer,
@@ -147,6 +151,26 @@ class GenerateRoutesView(APIView):
             else f'Generated {route_count} genuine route{"s" if route_count != 1 else ""} from Mapbox'
         )
 
+        primary = routes[0] if routes else {}
+        history_meta = {}
+        if request.user.is_authenticated:
+            try:
+                saved_route = save_route_history(
+                    user=request.user,
+                    origin=origin_location['location_name'],
+                    destination=destination_location['location_name'],
+                    departure_datetime=departure_datetime,
+                    selected_route_id=primary.get('route_id') or '',
+                    selected_route_name=primary.get('route_name') or '',
+                    distance_miles=primary.get('distance_miles'),
+                    duration_minutes=primary.get('duration_minutes'),
+                    route_summary=build_compact_route_summary(routes),
+                )
+                if saved_route:
+                    history_meta['route_history_id'] = saved_route.id
+            except Exception:
+                logger.exception('Failed to save route history for authenticated user.')
+
         return Response(
             {
                 'status': 'success',
@@ -169,6 +193,7 @@ class GenerateRoutesView(APIView):
                 else None,
                 'metadata': metadata,
                 'routes': routes,
+                **history_meta,
             },
             status=status.HTTP_200_OK,
         )

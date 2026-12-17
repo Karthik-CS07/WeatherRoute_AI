@@ -28,6 +28,9 @@ export function useWhatIfSimulation() {
       overrideValues,
       applyToAllCheckpoints = true,
       affectedCheckpointIds = [],
+      origin,
+      destination,
+      routeHistoryId,
     }) => {
       if (status === 'loading') {
         return null;
@@ -92,6 +95,9 @@ export function useWhatIfSimulation() {
           weatherOverrides,
           affectedCheckpointIds: applyToAllCheckpoints ? [] : affectedCheckpointIds,
           applyToAllCheckpoints,
+          origin,
+          destination,
+          routeHistoryId,
         });
 
         setData(result);

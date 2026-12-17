@@ -8,7 +8,12 @@ export function useRouteRisk() {
   const [loadProfile, setLoadProfile] = useState('STANDARD_TRUCK');
   const [riskByRoute, setRiskByRoute] = useState({});
 
-  const runRiskAssessment = async (routeId, checkpoints, profileOverride = null) => {
+  const runRiskAssessment = async (
+    routeId,
+    checkpoints,
+    profileOverride = null,
+    journeyContext = null
+  ) => {
     if (!routeId || !Array.isArray(checkpoints) || checkpoints.length === 0) {
       return;
     }
@@ -30,6 +35,7 @@ export function useRouteRisk() {
         routeId,
         checkpoints,
         loadProfile: activeProfile,
+        ...(journeyContext || {}),
       });
 
       setRiskByRoute((prev) => ({

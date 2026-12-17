@@ -6,6 +6,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from history.services.history_service import save_recommendation_history
 from recommendations.exceptions import RecommendationError
 from recommendations.serializers import (
     EvaluateDepartureAdvisorRequestSerializer,
@@ -77,10 +78,29 @@ class EvaluateRecommendationsView(APIView):
                 error_code='internal_error',
             )
 
+        history_meta = {}
+        if request.user.is_authenticated:
+            try:
+                rec_record, route_record = save_recommendation_history(
+                    user=request.user,
+                    evaluation_result=evaluation,
+                    origin=request.data.get('origin') or '',
+                    destination=request.data.get('destination') or '',
+                    departure_datetime=request.data.get('departure_datetime'),
+                    route_history_id=request.data.get('route_history_id'),
+                )
+                if rec_record:
+                    history_meta['recommendation_history_id'] = rec_record.id
+                if route_record:
+                    history_meta['route_history_id'] = route_record.id
+            except Exception:
+                logger.exception('Failed to save recommendation history for authenticated user.')
+
         return Response(
             {
                 'status': 'success',
                 **evaluation,
+                **history_meta,
             },
             status=status.HTTP_200_OK,
         )

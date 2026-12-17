@@ -1,33 +1,104 @@
 const DEFAULT_API_BASE_URL = 'http://127.0.0.1:8000/api';
 const DEFAULT_TIMEOUT_MS = 15000;
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+function resolveApiBaseUrl() {
+  const configured = (import.meta.env?.VITE_API_BASE_URL || DEFAULT_API_BASE_URL).replace(/\/+$/, '');
+  if (
+    import.meta.env?.DEV &&
+    typeof window !== 'undefined' &&
+    /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/api$/i.test(configured)
+  ) {
+    // Use Vite's same-origin /api proxy in local dev so HttpOnly SameSite=Lax cookies
+    // persist cleanly regardless of whether the browser opened localhost or 127.0.0.1.
+    return '/api';
+  }
+  return configured;
+}
 
 /**
  * Normalized base URL for all Django REST API requests.
  */
-export const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE_URL
-).replace(/\/+$/, '');
+export const API_BASE_URL = resolveApiBaseUrl();
+
+let inMemoryCsrfToken = null;
+let unauthorizedHandler = null;
+
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = typeof handler === 'function' ? handler : null;
+}
+
+export function setCsrfToken(token) {
+  inMemoryCsrfToken = typeof token === 'string' && token.trim() ? token.trim() : null;
+}
+
+function readCsrfCookie() {
+  if (typeof document === 'undefined' || !document.cookie) {
+    return null;
+  }
+  const match = document.cookie
+    .split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith('csrftoken='));
+  if (!match) {
+    return null;
+  }
+  return decodeURIComponent(match.slice('csrftoken='.length));
+}
+
+async function ensureCsrfToken() {
+  const existing = inMemoryCsrfToken || readCsrfCookie();
+  if (existing) {
+    inMemoryCsrfToken = existing;
+    return existing;
+  }
+  const resp = await apiRequest('/auth/csrf/', {
+    method: 'GET',
+    skipAuthHandling: true,
+  });
+  if (resp?.csrfToken) {
+    setCsrfToken(resp.csrfToken);
+  }
+  return inMemoryCsrfToken || readCsrfCookie();
+}
 
 /**
  * Shared HTTP request helper for Django REST endpoints.
- * Handles timeouts, non-OK responses, and invalid JSON gracefully.
+ * Sends credentials for HttpOnly session auth, attaches CSRF tokens on mutations,
+ * and handles timeouts, non-OK responses, and invalid JSON gracefully.
  */
 export async function apiRequest(endpoint, options = {}) {
-  const { timeoutMs = DEFAULT_TIMEOUT_MS, ...fetchOptions } = options;
+  const {
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    skipAuthHandling = false,
+    ...fetchOptions
+  } = options;
   const normalizedPath = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   const url = `${API_BASE_URL}${normalizedPath}`;
+  const method = (fetchOptions.method || 'GET').toUpperCase();
+
+  let csrfHeader = {};
+  if (UNSAFE_METHODS.has(method) && normalizedPath !== '/auth/csrf/') {
+    const token = await ensureCsrfToken();
+    if (token) {
+      csrfHeader = { 'X-CSRFToken': token };
+    }
+  }
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const response = await fetch(url, {
+      credentials: 'include',
+      ...fetchOptions,
+      method,
       headers: {
         Accept: 'application/json',
         ...(fetchOptions.body ? { 'Content-Type': 'application/json' } : {}),
+        ...csrfHeader,
         ...fetchOptions.headers,
       },
-      ...fetchOptions,
       signal: fetchOptions.signal ?? controller.signal,
     });
 
@@ -35,7 +106,14 @@ export async function apiRequest(endpoint, options = {}) {
     const isJson = contentType.includes('application/json');
     const payload = isJson ? await response.json() : await response.text();
 
+    if (typeof payload === 'object' && payload !== null && payload.csrfToken) {
+      setCsrfToken(payload.csrfToken);
+    }
+
     if (!response.ok) {
+      if (response.status === 401 && !skipAuthHandling && unauthorizedHandler) {
+        unauthorizedHandler();
+      }
       const errorMessage =
         typeof payload === 'object' && payload !== null && payload.message
           ? payload.message
@@ -58,38 +136,115 @@ export async function apiRequest(endpoint, options = {}) {
 }
 
 /**
- * Queries the Django health-check endpoint: GET /api/health/
+ * Auth & Session API helpers
  */
-export function fetchBackendHealth() {
-  return apiRequest('/health/', { method: 'GET', timeoutMs: 8000 });
+export function fetchCsrfToken() {
+  return apiRequest('/auth/csrf/', { method: 'GET', timeoutMs: 8000, skipAuthHandling: true });
 }
 
-/**
- * Resolves a location name via Django Mapbox geocoding endpoint: GET /api/routing/geocode/
- */
-export function geocodeLocation(query) {
-  const params = new URLSearchParams({ query });
-  return apiRequest(`/routing/geocode/?${params.toString()}`, { method: 'GET' });
-}
-
-/**
- * Generates up to three alternative driving routes via Django: POST /api/routing/routes/
- */
-export function generateRoutes({ origin, destination, departureDatetime }) {
-  const body = {
-    origin,
-    destination,
-    ...(departureDatetime ? { departure_datetime: departureDatetime } : {}),
-  };
-
-  return apiRequest('/routing/routes/', {
+export function registerAccount({ username, email, password, confirmPassword }) {
+  return apiRequest('/auth/register/', {
     method: 'POST',
-    body: JSON.stringify(body),
+    skipAuthHandling: true,
+    body: JSON.stringify({
+      username,
+      email,
+      password,
+      confirm_password: confirmPassword,
+    }),
+  });
+}
+
+export function loginAccount({ username, password }) {
+  return apiRequest('/auth/login/', {
+    method: 'POST',
+    skipAuthHandling: true,
+    body: JSON.stringify({ username, password }),
+  });
+}
+
+export function logoutAccount() {
+  return apiRequest('/auth/logout/', {
+    method: 'POST',
+    skipAuthHandling: true,
+  });
+}
+
+export function fetchCurrentUser() {
+  return apiRequest('/auth/me/', {
+    method: 'GET',
+    timeoutMs: 8000,
+    skipAuthHandling: true,
   });
 }
 
 /**
- * Generates ordered route checkpoints with ETA-matched Open-Meteo forecasts:
+ * User History API helpers
+ */
+export function fetchHistorySummary() {
+  return apiRequest('/history/summary/', { method: 'GET' });
+}
+
+export function fetchRouteHistory({ page = 1, pageSize = 10 } = {}) {
+  const qs = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  return apiRequest(`/history/routes/?${qs.toString()}`, { method: 'GET' });
+}
+
+export function fetchRouteHistoryDetail(id) {
+  return apiRequest(`/history/routes/${id}/`, { method: 'GET' });
+}
+
+export function deleteRouteHistory(id) {
+  return apiRequest(`/history/routes/${id}/`, { method: 'DELETE' });
+}
+
+export function fetchRecommendationHistory({ page = 1, pageSize = 10 } = {}) {
+  const qs = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  return apiRequest(`/history/recommendations/?${qs.toString()}`, { method: 'GET' });
+}
+
+export function deleteRecommendationHistory(id) {
+  return apiRequest(`/history/recommendations/${id}/`, { method: 'DELETE' });
+}
+
+export function fetchSimulationHistory({ page = 1, pageSize = 10 } = {}) {
+  const qs = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  return apiRequest(`/history/simulations/?${qs.toString()}`, { method: 'GET' });
+}
+
+export function deleteSimulationHistory(id) {
+  return apiRequest(`/history/simulations/${id}/`, { method: 'DELETE' });
+}
+
+/**
+ * Queries the Django health-check endpoint: GET /api/health/
+ */
+export function fetchBackendHealth() {
+  return apiRequest('/health/', { method: 'GET', timeoutMs: 8000, skipAuthHandling: true });
+}
+
+/**
+ * Generates up to 3 genuine driving routes via Django Mapbox integration: POST /api/routing/routes/
+ */
+export function generateRoutes({ origin, destination, departureDatetime }) {
+  const payload = {
+    origin,
+    destination,
+  };
+
+  if (departureDatetime) {
+    payload.departure_datetime = departureDatetime;
+  }
+
+  return apiRequest('/routing/routes/', {
+    method: 'POST',
+    timeoutMs: 25000,
+    body: JSON.stringify(payload),
+  });
+}
+
+/**
+ * Generates route weather checkpoints and ETA-matched Open-Meteo forecasts:
  * POST /api/weather/route-checkpoints/
  */
 export function fetchRouteWeatherCheckpoints({
@@ -101,7 +256,7 @@ export function fetchRouteWeatherCheckpoints({
 }) {
   return apiRequest('/weather/route-checkpoints/', {
     method: 'POST',
-    timeoutMs: 30000,
+    timeoutMs: 25000,
     body: JSON.stringify({
       route_id: routeId,
       geometry,
@@ -113,32 +268,61 @@ export function fetchRouteWeatherCheckpoints({
 }
 
 /**
- * Assesses weather and load-sensitive risk across route checkpoints:
+ * Evaluates load-sensitive weather risk across a route's checkpoints:
  * POST /api/risk/assess-route/
  */
-export function assessRouteRisk({ routeId, checkpoints, loadProfile }) {
+export function assessRouteRisk({
+  routeId,
+  checkpoints,
+  loadProfile,
+  origin,
+  destination,
+  departureDatetime,
+  routeHistoryId,
+  routeName,
+  distanceMiles,
+  durationMinutes,
+}) {
   return apiRequest('/risk/assess-route/', {
     method: 'POST',
-    timeoutMs: 15000,
+    timeoutMs: 20000,
     body: JSON.stringify({
       route_id: routeId,
       checkpoints,
       ...(loadProfile ? { load_profile: loadProfile } : {}),
+      ...(origin ? { origin } : {}),
+      ...(destination ? { destination } : {}),
+      ...(departureDatetime ? { departure_datetime: departureDatetime } : {}),
+      ...(routeHistoryId ? { route_history_id: routeHistoryId } : {}),
+      ...(routeName ? { route_name: routeName } : {}),
+      ...(distanceMiles !== undefined ? { distance_miles: distanceMiles } : {}),
+      ...(durationMinutes !== undefined ? { duration_minutes: durationMinutes } : {}),
     }),
   });
 }
 
 /**
- * Evaluates and ranks route alternatives using risk exposure & decision rules:
+ * Evaluates and ranks route alternatives using Phase 4 risk assessments:
  * POST /api/recommendations/evaluate/
  */
-export function evaluateRouteRecommendations({ routes, loadProfile }) {
+export function evaluateRouteRecommendations({
+  routes,
+  loadProfile,
+  origin,
+  destination,
+  departureDatetime,
+  routeHistoryId,
+}) {
   return apiRequest('/recommendations/evaluate/', {
     method: 'POST',
-    timeoutMs: 15000,
+    timeoutMs: 20000,
     body: JSON.stringify({
       routes,
       ...(loadProfile ? { load_profile: loadProfile } : {}),
+      ...(origin ? { origin } : {}),
+      ...(destination ? { destination } : {}),
+      ...(departureDatetime ? { departure_datetime: departureDatetime } : {}),
+      ...(routeHistoryId ? { route_history_id: routeHistoryId } : {}),
     }),
   });
 }
@@ -205,6 +389,9 @@ export function runWhatIfSimulation({
   weatherOverrides,
   affectedCheckpointIds,
   applyToAllCheckpoints,
+  origin,
+  destination,
+  routeHistoryId,
 }) {
   return apiRequest('/simulations/what-if/', {
     method: 'POST',
@@ -219,6 +406,9 @@ export function runWhatIfSimulation({
       weather_overrides: weatherOverrides || {},
       affected_checkpoint_ids: affectedCheckpointIds || [],
       apply_to_all_checkpoints: applyToAllCheckpoints ?? true,
+      ...(origin ? { origin } : {}),
+      ...(destination ? { destination } : {}),
+      ...(routeHistoryId ? { route_history_id: routeHistoryId } : {}),
     }),
   });
 }

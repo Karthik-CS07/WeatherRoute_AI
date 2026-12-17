@@ -6,6 +6,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from history.services.history_service import save_simulation_history
 from recommendations.exceptions import RecommendationError
 from risk_engine.exceptions import RiskEngineError
 from simulations.exceptions import SimulationError
@@ -82,10 +83,26 @@ class WhatIfSimulationView(APIView):
                 error_code='internal_error',
             )
 
+        history_meta = {}
+        if request.user.is_authenticated:
+            try:
+                sim_record = save_simulation_history(
+                    user=request.user,
+                    simulation_result=result,
+                    origin=request.data.get('origin') or '',
+                    destination=request.data.get('destination') or '',
+                    route_history_id=request.data.get('route_history_id'),
+                )
+                if sim_record:
+                    history_meta['simulation_history_id'] = sim_record.id
+            except Exception:
+                logger.exception('Failed to save simulation history for authenticated user.')
+
         return Response(
             {
                 'status': 'success',
                 **result,
+                **history_meta,
             },
             status=status.HTTP_200_OK,
         )

@@ -6,6 +6,11 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from history.services.history_service import (
+    build_compact_confidence_summary,
+    build_compact_risk_summary,
+    update_or_save_route_history,
+)
 from risk_engine.configuration import get_hotspot_config, get_risk_config
 from risk_engine.exceptions import RiskEngineError
 from risk_engine.serializers import (
@@ -82,11 +87,40 @@ class AssessRouteRiskView(APIView):
                 error_code='internal_error',
             )
 
+        history_meta = {}
+        if request.user.is_authenticated:
+            try:
+                saved = update_or_save_route_history(
+                    user=request.user,
+                    route_history_id=request.data.get('route_history_id'),
+                    origin=request.data.get('origin') or '',
+                    destination=request.data.get('destination') or '',
+                    departure_datetime=request.data.get('departure_datetime'),
+                    load_profile=assessment['load_profile']['profile_key'],
+                    selected_route_id=data['route_id'],
+                    selected_route_name=request.data.get('route_name') or '',
+                    distance_miles=request.data.get('distance_miles'),
+                    duration_minutes=request.data.get('duration_minutes'),
+                    assessment_summary={'assessed_route_id': data['route_id']},
+                    weather_risk_summary=build_compact_risk_summary(
+                        assessment.get('route_summary'),
+                        assessment.get('hotspot_summary'),
+                    ),
+                    weather_confidence_summary=build_compact_confidence_summary(
+                        assessment.get('weather_confidence')
+                    ),
+                )
+                if saved:
+                    history_meta['route_history_id'] = saved.id
+            except Exception:
+                logger.exception('Failed to update route history after risk assessment.')
+
         return Response(
             {
                 'status': 'success',
                 'message': 'Route weather risk assessment completed.',
                 **assessment,
+                **history_meta,
             },
             status=status.HTTP_200_OK,
         )

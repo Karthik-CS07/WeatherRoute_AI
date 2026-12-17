@@ -1,7 +1,7 @@
 export const APP_INFO = {
   name: 'WeatherRoute AI',
   tagline: 'Intelligent Weather-Aware Truck Routing & Transportation Safety Platform',
-  phase: 'Phase 11 – Risk Hotspot Intelligence & Weather Data Confidence',
+  phase: 'Phase 12 – Authentication & User History',
 };
 
 export const LOAD_PROFILES = [
@@ -134,5 +134,15 @@ export const PLATFORM_MODULES = [
     name: 'Scenario Simulations',
     app: 'simulations',
     description: 'Departure timing and severe-weather impact modeling for fleet dispatch.',
+  },
+  {
+    name: 'Authentication',
+    app: 'accounts',
+    description: 'Session-based registration, login, CSRF protection, and protected dashboard routes.',
+  },
+  {
+    name: 'User History',
+    app: 'history',
+    description: 'PostgreSQL-backed per-user route, recommendation, and simulation records.',
   },
 ];
