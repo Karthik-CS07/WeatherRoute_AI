@@ -1,16 +1,6 @@
-import { useState } from 'react';
-
 import SimulationComparison from './SimulationComparison';
 import SimulationControls from './SimulationControls';
-import { SIMULATION_OVERRIDE_FIELDS } from '../utils/constants';
-
-function buildInitialOverrideValues() {
-  const values = {};
-  for (const field of SIMULATION_OVERRIDE_FIELDS) {
-    values[field.key] = field.defaultValue;
-  }
-  return values;
-}
+import { buildDefaultSimulationControls } from '../utils/workspaceUtils';
 
 export default function WhatIfSimulationPanel({
   routes,
@@ -23,46 +13,36 @@ export default function WhatIfSimulationPanel({
   onEnterSimulationView,
   onExitSimulationView,
 }) {
-  const [simulationName, setSimulationName] = useState('Storm & Load Stress Test');
-  const [simulatedLoadProfile, setSimulatedLoadProfile] = useState(
-    baselineLoadProfile || 'STANDARD_TRUCK'
-  );
-  const [departureDelayHours, setDepartureDelayHours] = useState(0);
-  const [enabledOverrides, setEnabledOverrides] = useState({});
-  const [overrideValues, setOverrideValues] = useState(buildInitialOverrideValues);
-  const [applyToAllCheckpoints, setApplyToAllCheckpoints] = useState(true);
-  const [affectedCheckpointIds, setAffectedCheckpointIds] = useState([]);
-
   if (!routes || routes.length === 0) {
     return null;
   }
 
+  const defaults = buildDefaultSimulationControls(baselineLoadProfile);
+  const {
+    status,
+    data,
+    error,
+    validationError,
+    simulationViewActive,
+    simulationName = defaults.simulationName,
+    setSimulationName,
+    simulatedLoadProfile = defaults.simulatedLoadProfile,
+    setSimulatedLoadProfile,
+    departureDelayHours = defaults.departureDelayHours,
+    setDepartureDelayHours,
+    enabledOverrides = defaults.enabledOverrides,
+    toggleOverride,
+    overrideValues = defaults.overrideValues,
+    setOverrideValue,
+    applyToAllCheckpoints = defaults.applyToAllCheckpoints,
+    setApplyToAllCheckpoints,
+    affectedCheckpointIds = defaults.affectedCheckpointIds,
+    toggleCheckpointId,
+    resetControls,
+  } = simulationState || {};
+
   const activeWeatherData = activeRouteId ? weatherByRoute?.[activeRouteId]?.data : null;
   const availableCheckpoints = activeWeatherData?.checkpoints || [];
-
-  const handleToggleOverride = (key) => {
-    setEnabledOverrides((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  const handleOverrideValueChange = (key, val) => {
-    setOverrideValues((prev) => ({ ...prev, [key]: val }));
-  };
-
-  const handleToggleCheckpointId = (cpId) => {
-    setAffectedCheckpointIds((prev) =>
-      prev.includes(cpId) ? prev.filter((id) => id !== cpId) : [...prev, cpId]
-    );
-  };
-
-  const handleResetControls = () => {
-    setSimulationName('Storm & Load Stress Test');
-    setSimulatedLoadProfile(baselineLoadProfile || 'STANDARD_TRUCK');
-    setDepartureDelayHours(0);
-    setEnabledOverrides({});
-    setOverrideValues(buildInitialOverrideValues());
-    setApplyToAllCheckpoints(true);
-    setAffectedCheckpointIds([]);
-  };
 
   const handleSubmit = () => {
     onRunSimulation({
@@ -79,8 +59,6 @@ export default function WhatIfSimulationPanel({
       affectedCheckpointIds,
     });
   };
-
-  const { status, data, error, validationError, simulationViewActive } = simulationState;
 
   return (
     <section
@@ -138,19 +116,19 @@ export default function WhatIfSimulationPanel({
         departureDelayHours={departureDelayHours}
         onDepartureDelayChange={setDepartureDelayHours}
         enabledOverrides={enabledOverrides}
-        onToggleOverride={handleToggleOverride}
+        onToggleOverride={toggleOverride}
         overrideValues={overrideValues}
-        onOverrideValueChange={handleOverrideValueChange}
+        onOverrideValueChange={setOverrideValue}
         applyToAllCheckpoints={applyToAllCheckpoints}
         onApplyToAllChange={setApplyToAllCheckpoints}
         affectedCheckpointIds={affectedCheckpointIds}
-        onToggleCheckpointId={handleToggleCheckpointId}
+        onToggleCheckpointId={toggleCheckpointId}
         availableCheckpoints={availableCheckpoints}
         validationError={validationError}
         isLoading={status === 'loading'}
         hasResult={Boolean(data)}
         onRunSimulation={handleSubmit}
-        onResetControls={handleResetControls}
+        onResetControls={() => resetControls?.(baselineLoadProfile)}
       />
 
       {status === 'error' && (

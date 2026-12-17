@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { fetchRouteWeatherCheckpoints } from '../services/api';
 
 /**
@@ -76,10 +76,15 @@ export function useRouteWeather() {
     }));
   };
 
-  const resetWeather = () => {
+  const resetWeather = useCallback(() => {
     setWeatherByRoute({});
     setSelectedRouteId(null);
-  };
+  }, []);
+
+  const hydrateWeather = useCallback(({ weatherByRoute: nextWeather = {}, selectedRouteId: nextSelected = null } = {}) => {
+    setWeatherByRoute(nextWeather && typeof nextWeather === 'object' ? nextWeather : {});
+    setSelectedRouteId(nextSelected || null);
+  }, []);
 
   return {
     weatherByRoute,
@@ -88,5 +93,6 @@ export function useRouteWeather() {
     loadRouteWeather,
     setRouteWeatherLoaded,
     resetWeather,
+    hydrateWeather,
   };
 }

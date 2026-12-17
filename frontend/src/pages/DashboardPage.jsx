@@ -1,6 +1,10 @@
+import { useCallback, useState } from 'react';
+
 import ConnectionStatusCard from '../components/ConnectionStatusCard';
 import RouteComparisonGrid from '../components/RouteComparisonGrid';
 import RoutePlannerForm from '../components/RoutePlannerForm';
+import WorkspaceStatusBar from '../components/WorkspaceStatusBar';
+import { useActiveWorkspace } from '../hooks/useActiveWorkspace';
 import { useDepartureAdvisor } from '../hooks/useDepartureAdvisor';
 import { useRouteForecastWindow } from '../hooks/useRouteForecastWindow';
 import { useRoutePlanner } from '../hooks/useRoutePlanner';
@@ -19,6 +23,32 @@ export default function DashboardPage({ health, user, onNavigateHistory }) {
   const departureAdvisor = useDepartureAdvisor();
   const simulation = useWhatIfSimulation();
 
+  const [selectedCheckpointId, setSelectedCheckpointId] = useState(null);
+  const [selectedHotspotId, setSelectedHotspotId] = useState(null);
+
+  const handleHydrateUiSelections = useCallback((selections = {}) => {
+    setSelectedCheckpointId(selections?.selectedCheckpointId || null);
+    setSelectedHotspotId(selections?.selectedHotspotId || null);
+  }, []);
+
+  const workspace = useActiveWorkspace({
+    user,
+    healthStatus: health?.status,
+    healthLastChecked: health?.lastChecked,
+    planner,
+    weather,
+    risk,
+    recommendations,
+    forecast,
+    departureAdvisor,
+    simulation,
+    uiSelections: {
+      selectedCheckpointId,
+      selectedHotspotId,
+    },
+    onHydrateUiSelections: handleHydrateUiSelections,
+  });
+
   const handleRouteSubmit = async (event) => {
     weather.resetWeather();
     risk.resetRisk();
@@ -26,6 +56,8 @@ export default function DashboardPage({ health, user, onNavigateHistory }) {
     forecast.resetForecasts();
     departureAdvisor.resetDepartureAdvisor();
     simulation.resetSimulation();
+    setSelectedCheckpointId(null);
+    setSelectedHotspotId(null);
     await planner.submitRouteSearch(event);
   };
 
@@ -36,6 +68,8 @@ export default function DashboardPage({ health, user, onNavigateHistory }) {
     forecast.resetForecasts();
     departureAdvisor.resetDepartureAdvisor();
     simulation.resetSimulation();
+    setSelectedCheckpointId(null);
+    setSelectedHotspotId(null);
     planner.resetForm();
   };
 
@@ -98,6 +132,8 @@ export default function DashboardPage({ health, user, onNavigateHistory }) {
         )}
       </section>
 
+      <WorkspaceStatusBar workspace={workspace} />
+
       <RoutePlannerForm
         origin={planner.origin}
         onOriginChange={planner.setOrigin}
@@ -134,6 +170,10 @@ export default function DashboardPage({ health, user, onNavigateHistory }) {
         onEvaluateDepartureTimes={handleEvaluateDepartureTimes}
         simulationState={simulation}
         onRunSimulation={simulation.executeSimulation}
+        selectedCheckpointId={selectedCheckpointId}
+        onSelectCheckpointId={setSelectedCheckpointId}
+        selectedHotspotId={selectedHotspotId}
+        onSelectHotspotId={setSelectedHotspotId}
       />
 
       <ConnectionStatusCard

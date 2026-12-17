@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { generateRoutes } from '../services/api';
 import { toIsoWithLocalOffset } from '../utils/formatters';
 
@@ -66,14 +66,23 @@ export function useRoutePlanner() {
     }
   };
 
-  const resetForm = () => {
+  const resetForm = useCallback(() => {
     setOrigin('');
     setDestination('');
     setDepartureInput('');
     setValidationError(null);
     setApiError(null);
     setResult(null);
-  };
+  }, []);
+
+  const hydratePlanner = useCallback((snapshot = {}) => {
+    setOrigin(snapshot.origin || '');
+    setDestination(snapshot.destination || '');
+    setDepartureInput(snapshot.departure_input || '');
+    setValidationError(null);
+    setApiError(null);
+    setResult(snapshot.planner_result || null);
+  }, []);
 
   return {
     origin,
@@ -88,5 +97,6 @@ export function useRoutePlanner() {
     result,
     submitRouteSearch,
     resetForm,
+    hydratePlanner,
   };
 }

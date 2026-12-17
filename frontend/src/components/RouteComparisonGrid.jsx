@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 
 import CheckpointDetailPanel from './CheckpointDetailPanel';
 import DepartureAdvisorPanel from './DepartureAdvisorPanel';
@@ -47,10 +47,23 @@ export default function RouteComparisonGrid({
   onEvaluateDepartureTimes,
   simulationState,
   onRunSimulation,
+  selectedCheckpointId: controlledCheckpointId,
+  onSelectCheckpointId,
+  selectedHotspotId: controlledHotspotId,
+  onSelectHotspotId,
 }) {
-  const [selectedCheckpointId, setSelectedCheckpointId] = useState(null);
-  const [selectedHotspotId, setSelectedHotspotId] = useState(null);
+  const [localCheckpointId, setLocalCheckpointId] = useState(null);
+  const [localHotspotId, setLocalHotspotId] = useState(null);
 
+  const selectedCheckpointId =
+    controlledCheckpointId !== undefined ? controlledCheckpointId : localCheckpointId;
+  const setSelectedCheckpointId = onSelectCheckpointId || setLocalCheckpointId;
+
+  const selectedHotspotId =
+    controlledHotspotId !== undefined ? controlledHotspotId : localHotspotId;
+  const setSelectedHotspotId = onSelectHotspotId || setLocalHotspotId;
+
+  const prevSelectedRouteRef = useRef(null);
   const routes = useMemo(() => result?.routes || [], [result]);
 
   // Default to the primary route whenever a new set of routes is generated.
@@ -60,11 +73,17 @@ export default function RouteComparisonGrid({
     }
   }, [routes, selectedRouteId, onSelectRoute]);
 
-  // Reset selected checkpoint & hotspot when switching routes.
+  // Reset selected checkpoint & hotspot only when switching between already-selected routes.
   useEffect(() => {
-    setSelectedCheckpointId(null);
-    setSelectedHotspotId(null);
-  }, [selectedRouteId]);
+    if (
+      prevSelectedRouteRef.current !== null &&
+      prevSelectedRouteRef.current !== selectedRouteId
+    ) {
+      setSelectedCheckpointId(null);
+      setSelectedHotspotId(null);
+    }
+    prevSelectedRouteRef.current = selectedRouteId || null;
+  }, [selectedRouteId, setSelectedCheckpointId, setSelectedHotspotId]);
 
   const {
     origin,
@@ -216,7 +235,7 @@ export default function RouteComparisonGrid({
     ) {
       setSelectedHotspotId(null);
     }
-  }, [activeIntelligence.hotspots, selectedHotspotId]);
+  }, [activeIntelligence.hotspots, selectedHotspotId, setSelectedHotspotId]);
 
   const loadForecastForSelected = forecastState?.loadForecastWindow;
 

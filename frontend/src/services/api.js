@@ -1,4 +1,4 @@
-import { createCoalescedHealthFetcher } from '../utils/healthUtils';
+import { createCoalescedHealthFetcher, createCoalescedRequest } from '../utils/healthUtils';
 
 const DEFAULT_API_BASE_URL = 'http://127.0.0.1:8000/api';
 const DEFAULT_TIMEOUT_MS = 15000;
@@ -176,9 +176,9 @@ export async function apiRequest(endpoint, options = {}) {
 /**
  * Auth & Session API helpers
  */
-export function fetchCsrfToken() {
-  return apiRequest('/auth/csrf/', { method: 'GET', timeoutMs: 8000, skipAuthHandling: true });
-}
+export const fetchCsrfToken = createCoalescedRequest(() =>
+  apiRequest('/auth/csrf/', { method: 'GET', timeoutMs: 10000, skipAuthHandling: true })
+);
 
 export function registerAccount({ username, email, password, confirmPassword }) {
   return apiRequest('/auth/register/', {
@@ -208,13 +208,13 @@ export function logoutAccount() {
   });
 }
 
-export function fetchCurrentUser() {
-  return apiRequest('/auth/me/', {
+export const fetchCurrentUser = createCoalescedRequest(() =>
+  apiRequest('/auth/me/', {
     method: 'GET',
-    timeoutMs: 8000,
+    timeoutMs: 12000,
     skipAuthHandling: true,
-  });
-}
+  })
+);
 
 /**
  * User History API helpers
@@ -252,6 +252,43 @@ export function fetchSimulationHistory({ page = 1, pageSize = 10 } = {}) {
 
 export function deleteSimulationHistory(id) {
   return apiRequest(`/history/simulations/${id}/`, { method: 'DELETE' });
+}
+
+/**
+ * Active Workspace Persistence & Recovery API helpers
+ */
+export const fetchWorkspace = createCoalescedRequest(() =>
+  apiRequest('/workspace/', { method: 'GET', timeoutMs: 20000 })
+);
+
+export function saveWorkspace({
+  baseVersion = null,
+  forceOverwrite = false,
+  origin = '',
+  destination = '',
+  departureInput = '',
+  loadProfile = 'STANDARD_TRUCK',
+  selectedRouteId = '',
+  payload = {},
+}) {
+  return apiRequest('/workspace/', {
+    method: 'PUT',
+    timeoutMs: 20000,
+    body: JSON.stringify({
+      base_version: baseVersion,
+      force_overwrite: Boolean(forceOverwrite),
+      origin,
+      destination,
+      departure_input: departureInput,
+      load_profile: loadProfile,
+      selected_route_id: selectedRouteId,
+      payload,
+    }),
+  });
+}
+
+export function clearServerWorkspace() {
+  return apiRequest('/workspace/', { method: 'DELETE', timeoutMs: 12000 });
 }
 
 /**

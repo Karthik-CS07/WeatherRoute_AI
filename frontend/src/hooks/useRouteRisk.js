@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { assessRouteRisk } from '../services/api';
 
 /**
@@ -68,9 +68,14 @@ export function useRouteRisk() {
     }));
   };
 
-  const resetRisk = () => {
+  const resetRisk = useCallback(() => {
     setRiskByRoute({});
-  };
+  }, []);
+
+  const hydrateRisk = useCallback(({ loadProfile: nextProfile = 'STANDARD_TRUCK', riskByRoute: nextRisk = {} } = {}) => {
+    setLoadProfile(nextProfile || 'STANDARD_TRUCK');
+    setRiskByRoute(nextRisk && typeof nextRisk === 'object' ? nextRisk : {});
+  }, []);
 
   return {
     loadProfile,
@@ -79,5 +84,6 @@ export function useRouteRisk() {
     runRiskAssessment,
     setRouteRiskLoaded,
     resetRisk,
+    hydrateRisk,
   };
 }

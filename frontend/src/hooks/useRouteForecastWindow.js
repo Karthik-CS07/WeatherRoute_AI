@@ -113,7 +113,25 @@ export function useRouteForecastWindow() {
     setErrorByKey({});
     setSelectedHourOffset(0);
     setViewMode('eta');
+    setHeatmapEnabled(true);
     activeRouteRef.current = null;
+  }, []);
+
+  const hydrateForecast = useCallback((savedForecast = {}) => {
+    const cache =
+      savedForecast?.forecastCache && typeof savedForecast.forecastCache === 'object'
+        ? savedForecast.forecastCache
+        : {};
+    setForecastCache(cache);
+    setLoadingByKey({});
+    setErrorByKey({});
+    setSelectedHourOffset(
+      typeof savedForecast?.selectedHourOffset === 'number'
+        ? clampHourOffset(savedForecast.selectedHourOffset, 48)
+        : 0
+    );
+    setViewMode(savedForecast?.viewMode === 'exploratory' ? 'exploratory' : 'eta');
+    setHeatmapEnabled(savedForecast?.heatmapEnabled ?? true);
   }, []);
 
   return {
@@ -129,5 +147,6 @@ export function useRouteForecastWindow() {
     setHeatmapEnabled,
     loadForecastWindow,
     resetForecasts,
+    hydrateForecast,
   };
 }

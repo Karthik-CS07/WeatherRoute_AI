@@ -4,30 +4,76 @@ import {
   buildWeatherOverridesPayload,
   validateSimulationInputs,
 } from '../utils/simulationUtils';
+import { buildDefaultSimulationControls } from '../utils/workspaceUtils';
 
 /**
- * Manages isolated What-If Simulation state without mutating Phases 3-8 records.
+ * Manages isolated What-If Simulation state and controls without mutating Phases 3-8 records.
  */
 export function useWhatIfSimulation() {
+  const initialControls = buildDefaultSimulationControls('STANDARD_TRUCK');
+
   const [status, setStatus] = useState('idle'); // 'idle' | 'loading' | 'loaded' | 'error'
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [validationError, setValidationError] = useState(null);
   const [simulationViewActive, setSimulationViewActive] = useState(false);
 
+  const [simulationName, setSimulationName] = useState(initialControls.simulationName);
+  const [simulatedLoadProfile, setSimulatedLoadProfile] = useState(
+    initialControls.simulatedLoadProfile
+  );
+  const [departureDelayHours, setDepartureDelayHours] = useState(
+    initialControls.departureDelayHours
+  );
+  const [enabledOverrides, setEnabledOverrides] = useState(
+    initialControls.enabledOverrides
+  );
+  const [overrideValues, setOverrideValues] = useState(initialControls.overrideValues);
+  const [applyToAllCheckpoints, setApplyToAllCheckpoints] = useState(
+    initialControls.applyToAllCheckpoints
+  );
+  const [affectedCheckpointIds, setAffectedCheckpointIds] = useState(
+    initialControls.affectedCheckpointIds
+  );
+
+  const toggleOverride = useCallback((key) => {
+    setEnabledOverrides((prev) => ({ ...prev, [key]: !prev[key] }));
+  }, []);
+
+  const setOverrideValue = useCallback((key, val) => {
+    setOverrideValues((prev) => ({ ...prev, [key]: val }));
+  }, []);
+
+  const toggleCheckpointId = useCallback((cpId) => {
+    setAffectedCheckpointIds((prev) =>
+      prev.includes(cpId) ? prev.filter((id) => id !== cpId) : [...prev, cpId]
+    );
+  }, []);
+
+  const resetControls = useCallback((baselineLoad = 'STANDARD_TRUCK') => {
+    const defaults = buildDefaultSimulationControls(baselineLoad);
+    setSimulationName(defaults.simulationName);
+    setSimulatedLoadProfile(defaults.simulatedLoadProfile);
+    setDepartureDelayHours(defaults.departureDelayHours);
+    setEnabledOverrides(defaults.enabledOverrides);
+    setOverrideValues(defaults.overrideValues);
+    setApplyToAllCheckpoints(defaults.applyToAllCheckpoints);
+    setAffectedCheckpointIds(defaults.affectedCheckpointIds);
+  }, []);
+
   const executeSimulation = useCallback(
     async ({
-      simulationName,
+      simulationName: nameArg,
       routes,
       weatherByRoute,
       departureDatetime,
       baselineLoadProfile = 'STANDARD_TRUCK',
-      simulatedLoadProfile,
-      departureDelayHours = 0,
-      enabledOverrides,
-      overrideValues,
-      applyToAllCheckpoints = true,
-      affectedCheckpointIds = [],
+      simulatedLoadProfile: profileArg,
+      departureDelayHours: delayArg = 0,
+      enabledOverrides: enabledArg,
+      overrideValues: valuesArg,
+      applyToAllCheckpoints: scopeArg = true,
+      affectedCheckpointIds: cpIdsArg = [],
       origin,
       destination,
       routeHistoryId,
@@ -35,6 +81,12 @@ export function useWhatIfSimulation() {
       if (status === 'loading') {
         return null;
       }
+
+      const activeEnabledOverrides = enabledArg ?? enabledOverrides;
+      const activeOverrideValues = valuesArg ?? overrideValues;
+      const activeApplyAll = scopeArg ?? applyToAllCheckpoints;
+      const activeCheckpointIds = cpIdsArg ?? affectedCheckpointIds;
+      const activeDelay = Number((delayArg ?? departureDelayHours) || 0);
 
       const checkpointsByRoute = {};
       for (const route of routes || []) {
@@ -52,11 +104,11 @@ export function useWhatIfSimulation() {
       const clientErr = validateSimulationInputs({
         routes,
         departureDatetime,
-        departureDelayHours,
-        enabledOverrides,
-        overrideValues,
-        applyToAllCheckpoints,
-        affectedCheckpointIds,
+        departureDelayHours: activeDelay,
+        enabledOverrides: activeEnabledOverrides,
+        overrideValues: activeOverrideValues,
+        applyToAllCheckpoints: activeApplyAll,
+        affectedCheckpointIds: activeCheckpointIds,
         hasBaselineCheckpoints,
       });
 
@@ -71,12 +123,13 @@ export function useWhatIfSimulation() {
 
       try {
         const weatherOverrides = buildWeatherOverridesPayload(
-          enabledOverrides,
-          overrideValues
+          activeEnabledOverrides,
+          activeOverrideValues
         );
 
         const result = await runWhatIfSimulation({
-          simulationName: simulationName?.trim() || 'Custom What-If Simulation',
+          simulationName:
+            (nameArg ?? simulationName)?.trim() || 'Custom What-If Simulation',
           routes: routes.map((r) => ({
             route_id: r.route_id,
             route_name: r.route_name,
@@ -90,11 +143,11 @@ export function useWhatIfSimulation() {
             load_profile: baselineLoadProfile,
             checkpoints_by_route: checkpointsByRoute,
           },
-          loadProfile: simulatedLoadProfile || baselineLoadProfile,
-          departureDelayHours: Number(departureDelayHours || 0),
+          loadProfile: profileArg || simulatedLoadProfile || baselineLoadProfile,
+          departureDelayHours: activeDelay,
           weatherOverrides,
-          affectedCheckpointIds: applyToAllCheckpoints ? [] : affectedCheckpointIds,
-          applyToAllCheckpoints,
+          affectedCheckpointIds: activeApplyAll ? [] : activeCheckpointIds,
+          applyToAllCheckpoints: activeApplyAll,
           origin,
           destination,
           routeHistoryId,
@@ -112,7 +165,16 @@ export function useWhatIfSimulation() {
         return null;
       }
     },
-    [status]
+    [
+      status,
+      simulationName,
+      simulatedLoadProfile,
+      departureDelayHours,
+      enabledOverrides,
+      overrideValues,
+      applyToAllCheckpoints,
+      affectedCheckpointIds,
+    ]
   );
 
   const enterSimulationView = useCallback(() => {
@@ -131,6 +193,43 @@ export function useWhatIfSimulation() {
     setError(null);
     setValidationError(null);
     setSimulationViewActive(false);
+    resetControls('STANDARD_TRUCK');
+  }, [resetControls]);
+
+  const hydrateSimulation = useCallback((savedSim = {}, baselineLoad = 'STANDARD_TRUCK') => {
+    const defaults = buildDefaultSimulationControls(baselineLoad);
+    const controls = savedSim?.controls || {};
+
+    setSimulationName(controls.simulationName ?? defaults.simulationName);
+    setSimulatedLoadProfile(controls.simulatedLoadProfile ?? defaults.simulatedLoadProfile);
+    setDepartureDelayHours(controls.departureDelayHours ?? defaults.departureDelayHours);
+    setEnabledOverrides(controls.enabledOverrides ?? defaults.enabledOverrides);
+    setOverrideValues({
+      ...defaults.overrideValues,
+      ...(controls.overrideValues || {}),
+    });
+    setApplyToAllCheckpoints(
+      controls.applyToAllCheckpoints ?? defaults.applyToAllCheckpoints
+    );
+    setAffectedCheckpointIds(
+      Array.isArray(controls.affectedCheckpointIds)
+        ? controls.affectedCheckpointIds
+        : defaults.affectedCheckpointIds
+    );
+
+    if (savedSim?.data && typeof savedSim.data === 'object') {
+      setData(savedSim.data);
+      setStatus('loaded');
+      setError(null);
+      setValidationError(null);
+      setSimulationViewActive(Boolean(savedSim.simulationViewActive));
+    } else {
+      setData(null);
+      setStatus('idle');
+      setError(null);
+      setValidationError(null);
+      setSimulationViewActive(false);
+    }
   }, []);
 
   return {
@@ -139,9 +238,25 @@ export function useWhatIfSimulation() {
     error,
     validationError,
     simulationViewActive,
+    simulationName,
+    setSimulationName,
+    simulatedLoadProfile,
+    setSimulatedLoadProfile,
+    departureDelayHours,
+    setDepartureDelayHours,
+    enabledOverrides,
+    toggleOverride,
+    overrideValues,
+    setOverrideValue,
+    applyToAllCheckpoints,
+    setApplyToAllCheckpoints,
+    affectedCheckpointIds,
+    toggleCheckpointId,
+    resetControls,
     executeSimulation,
     enterSimulationView,
     exitSimulationView,
     resetSimulation,
+    hydrateSimulation,
   };
 }

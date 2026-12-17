@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchCsrfToken,
   fetchCurrentUser,
@@ -7,6 +7,7 @@ import {
   registerAccount,
   setUnauthorizedHandler,
 } from '../services/api';
+import { isTransientHealthError } from '../utils/healthUtils';
 
 /**
  * Manages secure HttpOnly session-backed authentication state without storing
@@ -17,11 +18,32 @@ export function useAuth() {
   const [user, setUser] = useState(null);
   const [authNotice, setAuthNotice] = useState(null);
 
+  const mountedRef = useRef(true);
+  const requestIdRef = useRef(0);
+
   const checkSession = useCallback(async () => {
-    setStatus('loading');
+    const requestId = ++requestIdRef.current;
+    setStatus((prev) => (prev === 'authenticated' ? 'authenticated' : 'loading'));
+
     try {
       await fetchCsrfToken().catch(() => null);
-      const data = await fetchCurrentUser();
+
+      let data;
+      try {
+        data = await fetchCurrentUser();
+      } catch (firstErr) {
+        if (firstErr?.status !== 401 && isTransientHealthError(firstErr)) {
+          await new Promise((r) => setTimeout(r, 400));
+          data = await fetchCurrentUser();
+        } else {
+          throw firstErr;
+        }
+      }
+
+      if (!mountedRef.current || requestId !== requestIdRef.current) {
+        return data?.user || null;
+      }
+
       if (data?.authenticated && data?.user) {
         setUser(data.user);
         setStatus('authenticated');
@@ -31,6 +53,9 @@ export function useAuth() {
       setStatus('unauthenticated');
       return null;
     } catch {
+      if (!mountedRef.current || requestId !== requestIdRef.current) {
+        return null;
+      }
       setUser(null);
       setStatus('unauthenticated');
       return null;
@@ -38,7 +63,11 @@ export function useAuth() {
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     checkSession();
+    return () => {
+      mountedRef.current = false;
+    };
   }, [checkSession]);
 
   useEffect(() => {

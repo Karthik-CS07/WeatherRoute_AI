@@ -56,6 +56,7 @@ INSTALLED_APPS = [
     'simulations',
     'accounts',
     'history',
+    'workspace',
 ]
 
 MIDDLEWARE = [

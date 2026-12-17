@@ -76,3 +76,5 @@ export function createCoalescedHealthFetcher(fetcher) {
     return inFlightPromise;
   };
 }
+
+export const createCoalescedRequest = createCoalescedHealthFetcher;

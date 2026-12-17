@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   assessRouteRisk,
   evaluateRouteRecommendations,
@@ -113,11 +113,23 @@ export function useRouteRecommendations() {
     }
   };
 
-  const resetRecommendations = () => {
+  const resetRecommendations = useCallback(() => {
     setStatus('idle');
     setData(null);
     setError(null);
-  };
+  }, []);
+
+  const hydrateRecommendations = useCallback((savedData = null) => {
+    if (savedData && typeof savedData === 'object') {
+      setData(savedData);
+      setStatus('loaded');
+      setError(null);
+    } else {
+      setData(null);
+      setStatus('idle');
+      setError(null);
+    }
+  }, []);
 
   return {
     status,
@@ -125,5 +137,6 @@ export function useRouteRecommendations() {
     error,
     evaluateRecommendations,
     resetRecommendations,
+    hydrateRecommendations,
   };
 }

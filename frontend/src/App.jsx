@@ -4,6 +4,7 @@ import Header from './components/Header';
 import { useAuth } from './hooks/useAuth';
 import { useBackendHealth } from './hooks/useBackendHealth';
 import { normalizeAppPath } from './utils/authUtils';
+import { purgeAllWorkspaceBackups } from './utils/workspaceUtils';
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const HistoryPage = lazy(() => import('./pages/HistoryPage'));
@@ -80,6 +81,7 @@ function App() {
   };
 
   const handleLogout = async () => {
+    purgeAllWorkspaceBackups();
     await auth.logout();
     setLoginNotice('You have been signed out.');
     navigate('/login', { replace: true });

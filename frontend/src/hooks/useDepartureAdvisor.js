@@ -102,6 +102,22 @@ export function useDepartureAdvisor() {
     setScenarioViewActive(false);
   }, []);
 
+  const hydrateDepartureAdvisor = useCallback((savedAdvisor = {}) => {
+    if (savedAdvisor?.data && typeof savedAdvisor.data === 'object') {
+      setData(savedAdvisor.data);
+      setStatus('loaded');
+      setError(null);
+      setSelectedScenarioId(savedAdvisor.selectedScenarioId || null);
+      setScenarioViewActive(Boolean(savedAdvisor.scenarioViewActive));
+    } else {
+      setStatus('idle');
+      setData(null);
+      setError(null);
+      setSelectedScenarioId(null);
+      setScenarioViewActive(false);
+    }
+  }, []);
+
   return {
     status,
     data,
@@ -112,5 +128,6 @@ export function useDepartureAdvisor() {
     selectScenario,
     exitScenarioView,
     resetDepartureAdvisor,
+    hydrateDepartureAdvisor,
   };
 }

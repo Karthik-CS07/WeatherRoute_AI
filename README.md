@@ -487,6 +487,20 @@ python manage.py check --database default
 
 ---
 
+## Active Workspace Persistence & Recovery (Phase 14)
+
+- **Workspace vs. Dispatch History Separation (`backend/workspace/`):**
+  - `workspace.ActiveWorkspace` (`OneToOneField` per authenticated `User`) stores the active unfinished route planning session (`origin`, `destination`, `departure_input`, `load_profile`, `selected_route_id`, and JSON snapshot of route geometry, weather/risk assessments, recommendations, exploratory `0–48h` forecast slider state, departure advisor results, and What-If simulation controls/results).
+  - Completely separate from `history` (`RouteHistory`, `RecommendationHistory`, `SimulationHistory`): auto-saving or explicitly clearing the active workspace never creates or deletes Dispatch History records.
+- **API Endpoints (`GET`, `PUT`, `DELETE /api/workspace/`):**
+  - Require session authentication + CSRF protection and enforce strict `request.user` ownership, JSON payload validation, recursive secret-key stripping, configurable UTF-8 size limits (`WEATHERROUTE_MAX_WORKSPACE_BYTES`, default `1.5 MiB`), SHA-256 no-op deduplication (`unchanged: true`), and optimistic concurrency control via `version` / `base_version` (`409 Conflict` with `server_workspace` when a delayed save conflicts with a newer server revision).
+- **Frontend Sync & Local Recovery (`useActiveWorkspace`, `workspaceUtils.js`, `WorkspaceStatusBar.jsx`):**
+  - Hydrates active workspace after login/refresh without triggering save loops or repeating external weather/routing calls, and clearly notes when restored forecasts are historical snapshots.
+  - Debounces form input updates (`750 ms`) and flushes structural actions quickly (`150 ms`) through a single-flight serialized save queue.
+  - Maintains user-scoped `localStorage` backups (`weatherroute_active_workspace_v1_user_<id>`) on pending/offline failures, automatically resynchronizes via `subscribeBackendReachable` and browser `online` events, discards corrupted backups safely, purges local drafts on logout, and resolves version conflicts without silently overwriting newer server data.
+
+---
+
 ## Running Tests & Checks
 
 ### Backend Tests (All Apps or Specific App)
