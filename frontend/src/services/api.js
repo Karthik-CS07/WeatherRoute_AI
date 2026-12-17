@@ -1,3 +1,4 @@
+import { extractSafeApiErrorMessage, normalizeNetworkError } from '../utils/apiErrorUtils';
 import { createCoalescedHealthFetcher, createCoalescedRequest } from '../utils/healthUtils';
 
 const DEFAULT_API_BASE_URL = 'http://127.0.0.1:8000/api';
@@ -129,7 +130,24 @@ export async function apiRequest(endpoint, options = {}) {
 
     const contentType = response.headers.get('content-type') || '';
     const isJson = contentType.includes('application/json');
-    const payload = isJson ? await response.json() : await response.text();
+    let payload = '';
+    if (isJson) {
+      const rawText = await response.text();
+      if (rawText.trim()) {
+        try {
+          payload = JSON.parse(rawText);
+        } catch {
+          if (response.ok) {
+            throw new Error('Received an invalid JSON response from the WeatherRoute AI server.');
+          }
+          payload = '';
+        }
+      } else {
+        payload = {};
+      }
+    } else {
+      payload = await response.text();
+    }
 
     if (typeof payload === 'object' && payload !== null && payload.csrfToken) {
       setCsrfToken(payload.csrfToken);
@@ -139,10 +157,10 @@ export async function apiRequest(endpoint, options = {}) {
       if (response.status === 401 && !skipAuthHandling && unauthorizedHandler) {
         unauthorizedHandler();
       }
-      const errorMessage =
-        typeof payload === 'object' && payload !== null && payload.message
-          ? payload.message
-          : `Request failed with status ${response.status}`;
+      const errorMessage = extractSafeApiErrorMessage({
+        status: response.status,
+        payload,
+      });
       const error = new Error(errorMessage);
       error.status = response.status;
       error.payload = payload;
@@ -167,7 +185,7 @@ export async function apiRequest(endpoint, options = {}) {
       cancelErr.isCancelled = true;
       throw cancelErr;
     }
-    throw error;
+    throw normalizeNetworkError(error);
   } finally {
     clearTimeout(timeoutId);
   }

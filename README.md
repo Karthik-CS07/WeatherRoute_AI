@@ -493,11 +493,25 @@ python manage.py check --database default
   - `workspace.ActiveWorkspace` (`OneToOneField` per authenticated `User`) stores the active unfinished route planning session (`origin`, `destination`, `departure_input`, `load_profile`, `selected_route_id`, and JSON snapshot of route geometry, weather/risk assessments, recommendations, exploratory `0–48h` forecast slider state, departure advisor results, and What-If simulation controls/results).
   - Completely separate from `history` (`RouteHistory`, `RecommendationHistory`, `SimulationHistory`): auto-saving or explicitly clearing the active workspace never creates or deletes Dispatch History records.
 - **API Endpoints (`GET`, `PUT`, `DELETE /api/workspace/`):**
-  - Require session authentication + CSRF protection and enforce strict `request.user` ownership, JSON payload validation, recursive secret-key stripping, configurable UTF-8 size limits (`WEATHERROUTE_MAX_WORKSPACE_BYTES`, default `1.5 MiB`), SHA-256 no-op deduplication (`unchanged: true`), and optimistic concurrency control via `version` / `base_version` (`409 Conflict` with `server_workspace` when a delayed save conflicts with a newer server revision).
+  - Require session authentication + CSRF protection and enforce strict `request.user` ownership, JSON payload validation, recursive secret-key stripping, configurable UTF-8 size limits (`WEATHERROUTE_MAX_WORKSPACE_BYTES`, default `3.0 MiB`), SHA-256 no-op deduplication (`unchanged: true`), and optimistic concurrency control via `version` / `base_version` (`409 Conflict` with `server_workspace` when a delayed save conflicts with a newer server revision).
 - **Frontend Sync & Local Recovery (`useActiveWorkspace`, `workspaceUtils.js`, `WorkspaceStatusBar.jsx`):**
   - Hydrates active workspace after login/refresh without triggering save loops or repeating external weather/routing calls, and clearly notes when restored forecasts are historical snapshots.
   - Debounces form input updates (`750 ms`) and flushes structural actions quickly (`150 ms`) through a single-flight serialized save queue.
   - Maintains user-scoped `localStorage` backups (`weatherroute_active_workspace_v1_user_<id>`) on pending/offline failures, automatically resynchronizes via `subscribeBackendReachable` and browser `online` events, discards corrupted backups safely, purges local drafts on logout, and resolves version conflicts without silently overwriting newer server data.
+
+---
+
+## Error Handling, Reliability & Known Limitations (Phase 15)
+
+- **Centralized Backend Error Normalization (`config.exceptions.custom_exception_handler`):**
+  - Normalizes DRF exceptions (`NotAuthenticated`, `PermissionDenied`, `ParseError`, `ValidationError`) into structured JSON `{ status: "error", error_code, message }` payloads, maps Neon PostgreSQL connection/driver errors to sanitized `503 DATABASE_UNAVAILABLE` responses without falling back to SQLite or exposing credentials, and catches unhandled runtime exceptions as sanitized `500 internal_server_error` JSON responses (never leaking stack traces or HTML debug pages).
+- **Frontend API Resilience & Request Race Prevention:**
+  - `extractSafeApiErrorMessage` and `normalizeNetworkError` (`frontend/src/utils/apiErrorUtils.js`) strip raw HTML/traceback bodies, normalize empty Vite proxy `5xx` gateway errors and `TypeError` network failures cleanly, and handle truncated JSON safely.
+  - Coalesces concurrent `GET /api/health/`, `/api/auth/csrf/`, `/api/auth/me/`, and `/api/workspace/` requests (`createCoalescedRequest`) and enforces duplicate-submit + `requestIdRef` / `resetEpochRef` cancellation guards across planning, weather, risk, recommendation, forecast, departure-advisor, simulation, and history views.
+- **Known Limitations:**
+  - Weather forecasts and hazard assessments rely on Open-Meteo point forecasts sampled at ordered corridor checkpoints (~10, 25, or 50 mi spacing) rather than live roadside RWIS sensors or continuous weather radar.
+  - Route risk scores (`0–100`), hotspot severity, and route/departure recommendations are deterministic heuristic decision-support tools and do **not** guarantee road safety or replace official DOT advisories, winter chain laws, or driver judgment.
+  - Free-tier upstream providers (Open-Meteo, Nominatim, OSRM) enforce rate limits; transient `429`/timeout errors mark affected weather checkpoints as unavailable rather than assuming low risk.
 
 ---
 
@@ -508,13 +522,12 @@ python manage.py check --database default
 
 ```bash
 cd backend
+python manage.py check --database default
+python manage.py makemigrations --check --dry-run
 python manage.py test
 python manage.py test --keepdb
-python manage.py test config -v 2
-python manage.py test accounts history -v 2
-python manage.py test risk_engine -v 2
-python manage.py test recommendations -v 2
-python manage.py test simulations -v 2
+python manage.py test config accounts history workspace -v 2
+python manage.py test routing weather risk_engine recommendations simulations -v 2
 ```
 
 ### Frontend Unit Tests, Lint & Build

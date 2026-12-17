@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   assessRouteRisk,
   evaluateRouteRecommendations,
@@ -13,6 +13,7 @@ export function useRouteRecommendations() {
   const [status, setStatus] = useState('idle'); // 'idle' | 'loading' | 'loaded' | 'error'
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+  const requestIdRef = useRef(0);
 
   const evaluateRecommendations = async ({
     routes,
@@ -26,6 +27,10 @@ export function useRouteRecommendations() {
     destination,
     routeHistoryId,
   }) => {
+    if (status === 'loading') {
+      return;
+    }
+
     if (!Array.isArray(routes) || routes.length === 0) {
       setStatus('error');
       setError('No routes are available to evaluate.');
@@ -43,6 +48,7 @@ export function useRouteRecommendations() {
       return;
     }
 
+    const requestId = ++requestIdRef.current;
     setStatus('loading');
     setError(null);
 
@@ -50,6 +56,9 @@ export function useRouteRecommendations() {
       const preparedRoutes = [];
 
       for (const route of routes) {
+        if (requestId !== requestIdRef.current) {
+          return;
+        }
         const routeId = route.route_id;
         let weatherData =
           weatherByRoute?.[routeId]?.status === 'loaded'
@@ -64,6 +73,9 @@ export function useRouteRecommendations() {
             durationSeconds: route.duration_seconds,
             departureDatetime,
           });
+          if (requestId !== requestIdRef.current) {
+            return;
+          }
           onWeatherLoaded?.(routeId, weatherData);
         }
 
@@ -79,6 +91,9 @@ export function useRouteRecommendations() {
             checkpoints: weatherData.checkpoints,
             loadProfile,
           });
+          if (requestId !== requestIdRef.current) {
+            return;
+          }
           onRiskLoaded?.(routeId, riskData, loadProfile);
         }
 
@@ -102,9 +117,16 @@ export function useRouteRecommendations() {
         routeHistoryId,
       });
 
+      if (requestId !== requestIdRef.current) {
+        return;
+      }
+
       setData(evaluation);
       setStatus('loaded');
     } catch (err) {
+      if (requestId !== requestIdRef.current) {
+        return;
+      }
       setData(null);
       setStatus('error');
       setError(
@@ -114,12 +136,14 @@ export function useRouteRecommendations() {
   };
 
   const resetRecommendations = useCallback(() => {
+    requestIdRef.current += 1;
     setStatus('idle');
     setData(null);
     setError(null);
   }, []);
 
   const hydrateRecommendations = useCallback((savedData = null) => {
+    requestIdRef.current += 1;
     if (savedData && typeof savedData === 'object') {
       setData(savedData);
       setStatus('loaded');

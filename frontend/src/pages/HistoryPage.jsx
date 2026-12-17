@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import WeatherConfidenceBadge from '../components/WeatherConfidenceBadge';
 import {
@@ -79,7 +79,11 @@ export default function HistoryPage({ user, onBackToDashboard }) {
   const [selectedDetail, setSelectedDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
+  const loadRequestIdRef = useRef(0);
+  const detailRequestIdRef = useRef(0);
+
   const loadData = useCallback(async (tab, pageNum) => {
+    const reqId = ++loadRequestIdRef.current;
     setStatus('loading');
     setError(null);
     setConfirmDeleteId(null);
@@ -92,12 +96,18 @@ export default function HistoryPage({ user, onBackToDashboard }) {
             ? fetchRecommendationHistory({ page: pageNum, pageSize: 10 })
             : fetchSimulationHistory({ page: pageNum, pageSize: 10 }),
       ]);
+      if (reqId !== loadRequestIdRef.current) {
+        return;
+      }
       setSummary(summaryRes);
       setRecords(listRes.results || []);
       setTotalPages(Math.max(1, listRes.total_pages || 1));
       setTotalCount(listRes.count ?? 0);
       setStatus('loaded');
     } catch (err) {
+      if (reqId !== loadRequestIdRef.current) {
+        return;
+      }
       setError(err.message || 'Unable to load your saved history.');
       setStatus('error');
     }
@@ -115,18 +125,30 @@ export default function HistoryPage({ user, onBackToDashboard }) {
   };
 
   const handleViewRouteDetail = async (id) => {
+    const reqId = ++detailRequestIdRef.current;
     setDetailLoading(true);
     try {
       const res = await fetchRouteHistoryDetail(id);
+      if (reqId !== detailRequestIdRef.current) {
+        return;
+      }
       setSelectedDetail({ type: 'route', record: res.record });
     } catch (err) {
+      if (reqId !== detailRequestIdRef.current) {
+        return;
+      }
       setError(err.message || 'Unable to load route details.');
     } finally {
-      setDetailLoading(false);
+      if (reqId === detailRequestIdRef.current) {
+        setDetailLoading(false);
+      }
     }
   };
 
   const handleDelete = async (tab, id) => {
+    if (deletingId) {
+      return;
+    }
     setDeletingId(id);
     setError(null);
     try {

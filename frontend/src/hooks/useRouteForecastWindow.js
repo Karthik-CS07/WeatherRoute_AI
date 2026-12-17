@@ -17,6 +17,8 @@ export function useRouteForecastWindow() {
   const [viewMode, setViewMode] = useState('eta'); // 'eta' | 'exploratory'
   const [heatmapEnabled, setHeatmapEnabled] = useState(true);
   const activeRouteRef = useRef(null);
+  const resetEpochRef = useRef(0);
+  const inFlightKeysRef = useRef(new Set());
 
   const getCacheKey = (routeId, loadProfile) =>
     `${routeId || 'none'}:${loadProfile || 'STANDARD_TRUCK'}`;
@@ -45,13 +47,19 @@ export function useRouteForecastWindow() {
         return forecastCache[cacheKey];
       }
 
-      let checkpoints = existingWeatherData?.checkpoints || null;
-      if (!checkpoints || checkpoints.length === 0) {
-        const refTime = departureDatetime || getNowIsoWithLocalOffset();
-        setLoadingByKey((prev) => ({ ...prev, [cacheKey]: true }));
-        setErrorByKey((prev) => ({ ...prev, [cacheKey]: null }));
+      if (inFlightKeysRef.current.has(cacheKey)) {
+        return null;
+      }
 
-        try {
+      const epoch = resetEpochRef.current;
+      inFlightKeysRef.current.add(cacheKey);
+      setLoadingByKey((prev) => ({ ...prev, [cacheKey]: true }));
+      setErrorByKey((prev) => ({ ...prev, [cacheKey]: null }));
+
+      try {
+        let checkpoints = existingWeatherData?.checkpoints || null;
+        if (!checkpoints || checkpoints.length === 0) {
+          const refTime = departureDatetime || getNowIsoWithLocalOffset();
           const weatherData = await fetchRouteWeatherCheckpoints({
             routeId,
             geometry: route.geometry,
@@ -59,24 +67,15 @@ export function useRouteForecastWindow() {
             durationSeconds: route.duration_seconds,
             departureDatetime: refTime,
           });
+          if (epoch !== resetEpochRef.current) {
+            return null;
+          }
           checkpoints = weatherData.checkpoints;
           if (departureDatetime && onWeatherLoaded) {
             onWeatherLoaded(routeId, weatherData);
           }
-        } catch (err) {
-          setLoadingByKey((prev) => ({ ...prev, [cacheKey]: false }));
-          setErrorByKey((prev) => ({
-            ...prev,
-            [cacheKey]: err.message || 'Unable to generate checkpoints for 0-48h forecast.',
-          }));
-          return null;
         }
-      }
 
-      setLoadingByKey((prev) => ({ ...prev, [cacheKey]: true }));
-      setErrorByKey((prev) => ({ ...prev, [cacheKey]: null }));
-
-      try {
         const data = await fetchRouteForecastWindow({
           routeId,
           checkpoints,
@@ -84,6 +83,10 @@ export function useRouteForecastWindow() {
           referenceDatetime: getNowIsoWithLocalOffset(),
           loadProfile,
         });
+
+        if (epoch !== resetEpochRef.current) {
+          return null;
+        }
 
         setForecastCache((prev) => ({ ...prev, [cacheKey]: data }));
         setLoadingByKey((prev) => ({ ...prev, [cacheKey]: false }));
@@ -95,6 +98,9 @@ export function useRouteForecastWindow() {
         }
         return data;
       } catch (err) {
+        if (epoch !== resetEpochRef.current) {
+          return null;
+        }
         setLoadingByKey((prev) => ({ ...prev, [cacheKey]: false }));
         setErrorByKey((prev) => ({
           ...prev,
@@ -102,12 +108,16 @@ export function useRouteForecastWindow() {
             err.message || 'Unable to retrieve 0-48 hour Open-Meteo forecast window.',
         }));
         return null;
+      } finally {
+        inFlightKeysRef.current.delete(cacheKey);
       }
     },
     [forecastCache]
   );
 
   const resetForecasts = useCallback(() => {
+    resetEpochRef.current += 1;
+    inFlightKeysRef.current.clear();
     setForecastCache({});
     setLoadingByKey({});
     setErrorByKey({});
@@ -118,6 +128,8 @@ export function useRouteForecastWindow() {
   }, []);
 
   const hydrateForecast = useCallback((savedForecast = {}) => {
+    resetEpochRef.current += 1;
+    inFlightKeysRef.current.clear();
     const cache =
       savedForecast?.forecastCache && typeof savedForecast.forecastCache === 'object'
         ? savedForecast.forecastCache

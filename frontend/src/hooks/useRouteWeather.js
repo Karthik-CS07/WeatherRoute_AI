@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { fetchRouteWeatherCheckpoints } from '../services/api';
 
 /**
@@ -7,6 +7,8 @@ import { fetchRouteWeatherCheckpoints } from '../services/api';
 export function useRouteWeather() {
   const [weatherByRoute, setWeatherByRoute] = useState({});
   const [selectedRouteId, setSelectedRouteId] = useState(null);
+  const resetEpochRef = useRef(0);
+  const requestIdByRouteRef = useRef({});
 
   const loadRouteWeather = async (route, departureDatetime) => {
     if (!route?.route_id) {
@@ -15,6 +17,10 @@ export function useRouteWeather() {
 
     const routeId = route.route_id;
     setSelectedRouteId(routeId);
+
+    if (weatherByRoute?.[routeId]?.status === 'loading') {
+      return;
+    }
 
     if (!departureDatetime) {
       setWeatherByRoute((prev) => ({
@@ -28,6 +34,10 @@ export function useRouteWeather() {
       }));
       return;
     }
+
+    const epoch = resetEpochRef.current;
+    const reqId = (requestIdByRouteRef.current[routeId] || 0) + 1;
+    requestIdByRouteRef.current[routeId] = reqId;
 
     setWeatherByRoute((prev) => ({
       ...prev,
@@ -47,6 +57,10 @@ export function useRouteWeather() {
         departureDatetime,
       });
 
+      if (epoch !== resetEpochRef.current || requestIdByRouteRef.current[routeId] !== reqId) {
+        return;
+      }
+
       setWeatherByRoute((prev) => ({
         ...prev,
         [routeId]: {
@@ -56,6 +70,9 @@ export function useRouteWeather() {
         },
       }));
     } catch (err) {
+      if (epoch !== resetEpochRef.current || requestIdByRouteRef.current[routeId] !== reqId) {
+        return;
+      }
       setWeatherByRoute((prev) => ({
         ...prev,
         [routeId]: {
@@ -69,22 +86,29 @@ export function useRouteWeather() {
     }
   };
 
-  const setRouteWeatherLoaded = (routeId, data) => {
+  const setRouteWeatherLoaded = useCallback((routeId, data) => {
     setWeatherByRoute((prev) => ({
       ...prev,
       [routeId]: { status: 'loaded', data, error: null },
     }));
-  };
+  }, []);
 
   const resetWeather = useCallback(() => {
+    resetEpochRef.current += 1;
+    requestIdByRouteRef.current = {};
     setWeatherByRoute({});
     setSelectedRouteId(null);
   }, []);
 
-  const hydrateWeather = useCallback(({ weatherByRoute: nextWeather = {}, selectedRouteId: nextSelected = null } = {}) => {
-    setWeatherByRoute(nextWeather && typeof nextWeather === 'object' ? nextWeather : {});
-    setSelectedRouteId(nextSelected || null);
-  }, []);
+  const hydrateWeather = useCallback(
+    ({ weatherByRoute: nextWeather = {}, selectedRouteId: nextSelected = null } = {}) => {
+      resetEpochRef.current += 1;
+      requestIdByRouteRef.current = {};
+      setWeatherByRoute(nextWeather && typeof nextWeather === 'object' ? nextWeather : {});
+      setSelectedRouteId(nextSelected || null);
+    },
+    []
+  );
 
   return {
     weatherByRoute,

@@ -7,6 +7,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.db import OperationalError
 from django.test import TestCase
 from rest_framework import status
+from rest_framework.exceptions import NotAuthenticated
 from rest_framework.test import APIClient
 
 from config.db_config import (
@@ -160,3 +161,38 @@ class DatabaseConfigAndHealthTests(TestCase):
             fail_response = self.client.get('/api/health/db/')
         self.assertEqual(fail_response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
         self.assertFalse(fail_response.json()['connected'])
+
+    def test_exception_handler_normalizes_drf_and_sanitizes_unexpected_errors(self):
+        auth_resp = custom_exception_handler(NotAuthenticated(), {})
+        self.assertEqual(auth_resp.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(auth_resp.data['status'], 'error')
+        self.assertTrue(auth_resp.data['message'])
+
+        runtime_resp = custom_exception_handler(
+            RuntimeError('sensitive internal variable xyz_secret'),
+            {},
+        )
+        self.assertEqual(runtime_resp.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertEqual(runtime_resp.data['status'], 'error')
+        self.assertEqual(runtime_resp.data['error_code'], 'internal_server_error')
+        self.assertNotIn('xyz_secret', runtime_resp.data['message'])
+
+    def test_malformed_non_object_and_broken_json_bodies_return_clean_400_json(self):
+        for endpoint in (
+            '/api/routing/routes/',
+            '/api/weather/route-checkpoints/',
+            '/api/risk/assess-route/',
+            '/api/recommendations/evaluate/',
+            '/api/simulations/what-if/',
+        ):
+            list_resp = self.client.post(endpoint, ['unexpected', 'list'], format='json')
+            self.assertEqual(list_resp.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertEqual(list_resp.json()['status'], 'error')
+
+            broken_resp = self.client.post(
+                endpoint,
+                data='{not valid json',
+                content_type='application/json',
+            )
+            self.assertEqual(broken_resp.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertEqual(broken_resp.json()['status'], 'error')

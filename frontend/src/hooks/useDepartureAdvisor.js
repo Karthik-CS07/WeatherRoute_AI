@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { evaluateDepartureAdvisor } from '../services/api';
 import { DEFAULT_DEPARTURE_OFFSETS } from '../utils/departureUtils';
 
@@ -12,6 +12,7 @@ export function useDepartureAdvisor() {
   const [error, setError] = useState(null);
   const [selectedScenarioId, setSelectedScenarioId] = useState(null);
   const [scenarioViewActive, setScenarioViewActive] = useState(false);
+  const requestIdRef = useRef(0);
 
   const evaluateDepartureTimes = useCallback(
     async ({
@@ -21,6 +22,10 @@ export function useDepartureAdvisor() {
       loadProfile = 'STANDARD_TRUCK',
       scenarioOffsets = DEFAULT_DEPARTURE_OFFSETS,
     }) => {
+      if (status === 'loading') {
+        return null;
+      }
+
       if (!Array.isArray(routes) || routes.length === 0) {
         setStatus('error');
         setError('Generate route alternatives before evaluating departure times.');
@@ -43,6 +48,7 @@ export function useDepartureAdvisor() {
         }
       }
 
+      const requestId = ++requestIdRef.current;
       setStatus('loading');
       setError(null);
 
@@ -63,6 +69,10 @@ export function useDepartureAdvisor() {
           scenarioOffsets,
         });
 
+        if (requestId !== requestIdRef.current) {
+          return null;
+        }
+
         setData(result);
         setStatus('loaded');
         const initialId =
@@ -73,6 +83,9 @@ export function useDepartureAdvisor() {
         setScenarioViewActive(Boolean(initialId));
         return result;
       } catch (err) {
+        if (requestId !== requestIdRef.current) {
+          return null;
+        }
         setData(null);
         setStatus('error');
         setError(
@@ -82,7 +95,7 @@ export function useDepartureAdvisor() {
         return null;
       }
     },
-    []
+    [status]
   );
 
   const selectScenario = useCallback((scenarioId) => {
@@ -95,6 +108,7 @@ export function useDepartureAdvisor() {
   }, []);
 
   const resetDepartureAdvisor = useCallback(() => {
+    requestIdRef.current += 1;
     setStatus('idle');
     setData(null);
     setError(null);
@@ -103,6 +117,7 @@ export function useDepartureAdvisor() {
   }, []);
 
   const hydrateDepartureAdvisor = useCallback((savedAdvisor = {}) => {
+    requestIdRef.current += 1;
     if (savedAdvisor?.data && typeof savedAdvisor.data === 'object') {
       setData(savedAdvisor.data);
       setStatus('loaded');

@@ -33,6 +33,10 @@ def _error_response(message, status_code, error_code='validation_error', details
 
 
 def _format_serializer_error(errors):
+    if isinstance(errors, list) and errors:
+        return str(errors[0])
+    if not isinstance(errors, dict):
+        return 'Invalid request parameters.'
     for field, messages in errors.items():
         if isinstance(messages, list) and messages:
             first_msg = str(messages[0])

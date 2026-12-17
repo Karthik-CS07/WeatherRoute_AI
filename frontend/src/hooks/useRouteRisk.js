@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { assessRouteRisk } from '../services/api';
 
 /**
@@ -7,6 +7,8 @@ import { assessRouteRisk } from '../services/api';
 export function useRouteRisk() {
   const [loadProfile, setLoadProfile] = useState('STANDARD_TRUCK');
   const [riskByRoute, setRiskByRoute] = useState({});
+  const resetEpochRef = useRef(0);
+  const requestIdByRouteRef = useRef({});
 
   const runRiskAssessment = async (
     routeId,
@@ -17,8 +19,14 @@ export function useRouteRisk() {
     if (!routeId || !Array.isArray(checkpoints) || checkpoints.length === 0) {
       return;
     }
+    if (riskByRoute?.[routeId]?.status === 'loading') {
+      return;
+    }
 
     const activeProfile = profileOverride || loadProfile;
+    const epoch = resetEpochRef.current;
+    const reqId = (requestIdByRouteRef.current[routeId] || 0) + 1;
+    requestIdByRouteRef.current[routeId] = reqId;
 
     setRiskByRoute((prev) => ({
       ...prev,
@@ -38,6 +46,10 @@ export function useRouteRisk() {
         ...(journeyContext || {}),
       });
 
+      if (epoch !== resetEpochRef.current || requestIdByRouteRef.current[routeId] !== reqId) {
+        return;
+      }
+
       setRiskByRoute((prev) => ({
         ...prev,
         [routeId]: {
@@ -48,6 +60,10 @@ export function useRouteRisk() {
         },
       }));
     } catch (err) {
+      if (epoch !== resetEpochRef.current || requestIdByRouteRef.current[routeId] !== reqId) {
+        return;
+      }
+
       setRiskByRoute((prev) => ({
         ...prev,
         [routeId]: {
@@ -61,21 +77,28 @@ export function useRouteRisk() {
     }
   };
 
-  const setRouteRiskLoaded = (routeId, data, profileUsed) => {
+  const setRouteRiskLoaded = useCallback((routeId, data, profileUsed) => {
     setRiskByRoute((prev) => ({
       ...prev,
       [routeId]: { status: 'loaded', data, error: null, profileUsed },
     }));
-  };
+  }, []);
 
   const resetRisk = useCallback(() => {
+    resetEpochRef.current += 1;
+    requestIdByRouteRef.current = {};
     setRiskByRoute({});
   }, []);
 
-  const hydrateRisk = useCallback(({ loadProfile: nextProfile = 'STANDARD_TRUCK', riskByRoute: nextRisk = {} } = {}) => {
-    setLoadProfile(nextProfile || 'STANDARD_TRUCK');
-    setRiskByRoute(nextRisk && typeof nextRisk === 'object' ? nextRisk : {});
-  }, []);
+  const hydrateRisk = useCallback(
+    ({ loadProfile: nextProfile = 'STANDARD_TRUCK', riskByRoute: nextRisk = {} } = {}) => {
+      resetEpochRef.current += 1;
+      requestIdByRouteRef.current = {};
+      setLoadProfile(nextProfile || 'STANDARD_TRUCK');
+      setRiskByRoute(nextRisk && typeof nextRisk === 'object' ? nextRisk : {});
+    },
+    []
+  );
 
   return {
     loadProfile,
