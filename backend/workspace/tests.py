@@ -254,8 +254,86 @@ class ActiveWorkspaceAPITests(TestCase):
                 _sample_workspace_body(extra={'blob': 'X' * 1024}),
                 format='json',
             )
-            self.assertEqual(oversized.status_code, status.HTTP_400_BAD_REQUEST)
-            self.assertEqual(oversized.json()['error_code'], 'workspace_validation_error')
+            self.assertEqual(oversized.status_code, status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
+            self.assertEqual(oversized.json()['error_code'], 'payload_too_large')
+
+    def test_strips_large_transient_forecast_cache_and_preserves_settings(self):
+        self.client_a.force_authenticate(user=self.user_a)
+
+        bloated_forecast_cache = {
+            'route_1:HEAVY_LOAD': {
+                'route_id': 'route_1',
+                'checkpoints': [
+                    {
+                        'checkpoint_id': f'cp_{i}',
+                        'hourly_forecasts': [{'hour_offset': h, 'temp': 20} for h in range(49)],
+                    }
+                    for i in range(10)
+                ],
+            }
+        }
+        body = _sample_workspace_body(
+            origin='Chicago, IL',
+            destination='Detroit, MI',
+            load_profile='HEAVY_LOAD',
+            selected_route_id='route_1',
+            hour_offset=14,
+            extra={
+                'forecast_state': {
+                    'selectedHourOffset': 14,
+                    'viewMode': 'exploratory',
+                    'heatmapEnabled': False,
+                    'forecastCache': bloated_forecast_cache,
+                },
+                'ui_selections': {
+                    'selectedCheckpointId': 'cp_3',
+                    'selectedHotspotId': 'hs_1',
+                },
+            },
+        )
+        resp = self.client_a.put('/api/workspace/', body, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+
+        saved_ws = resp.json()['workspace']
+        self.assertEqual(saved_ws['origin'], 'Chicago, IL')
+        self.assertEqual(saved_ws['destination'], 'Detroit, MI')
+        self.assertEqual(saved_ws['load_profile'], 'HEAVY_LOAD')
+        self.assertEqual(saved_ws['selected_route_id'], 'route_1')
+        self.assertEqual(saved_ws['payload']['forecast_state']['selectedHourOffset'], 14)
+        self.assertEqual(saved_ws['payload']['forecast_state']['viewMode'], 'exploratory')
+        self.assertFalse(saved_ws['payload']['forecast_state']['heatmapEnabled'])
+        self.assertEqual(saved_ws['payload']['forecast_state']['forecastCache'], {})
+        self.assertEqual(
+            saved_ws['payload']['planner_result']['routes'][0]['geometry']['type'],
+            'LineString',
+        )
+        self.assertEqual(saved_ws['payload']['ui_selections']['selectedCheckpointId'], 'cp_3')
+
+    def test_handles_django_request_data_too_big_gracefully_with_413(self):
+        self.client_a.force_authenticate(user=self.user_a)
+
+        with override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=256):
+            resp = self.client_a.put(
+                '/api/workspace/',
+                _sample_workspace_body(extra={'blob': 'Z' * 1024}),
+                format='json',
+            )
+            self.assertEqual(resp.status_code, status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
+            body = resp.json()
+            self.assertEqual(body['status'], 'error')
+            self.assertEqual(body['error_code'], 'payload_too_large')
+            self.assertIn('too large', body['message'].lower())
+
+    def test_backward_compatibility_with_legacy_workspace_payloads(self):
+        self.client_a.force_authenticate(user=self.user_a)
+
+        legacy_body = _sample_workspace_body(base_version=None, hour_offset=8)
+        legacy_body['payload'].pop('simulation_state', None)
+        legacy_body['payload']['legacy_flag'] = True
+
+        resp = self.client_a.put('/api/workspace/', legacy_body, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(resp.json()['workspace']['payload']['legacy_flag'])
 
     def test_workspace_operations_remain_separate_from_dispatch_history(self):
         self.client_a.force_authenticate(user=self.user_a)

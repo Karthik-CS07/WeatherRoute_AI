@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.core.exceptions import ImproperlyConfigured
+from django.core.exceptions import ImproperlyConfigured, RequestDataTooBig
 from django.db import OperationalError
 from django.test import TestCase
 from rest_framework import status
@@ -182,6 +182,13 @@ class DatabaseConfigAndHealthTests(TestCase):
         self.assertEqual(runtime_resp.data['status'], 'error')
         self.assertEqual(runtime_resp.data['error_code'], 'internal_server_error')
         self.assertNotIn('xyz_secret', runtime_resp.data['message'])
+
+        too_big_resp = custom_exception_handler(
+            RequestDataTooBig('Body exceeded DATA_UPLOAD_MAX_MEMORY_SIZE'),
+            {'view': object()},
+        )
+        self.assertEqual(too_big_resp.status_code, status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
+        self.assertEqual(too_big_resp.data['error_code'], 'payload_too_large')
 
     def test_malformed_non_object_and_broken_json_bodies_return_clean_400_json(self):
         for endpoint in (

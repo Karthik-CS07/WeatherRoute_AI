@@ -1,5 +1,8 @@
 """Authenticated Active Workspace REST endpoints (GET, PUT, DELETE /api/workspace/)."""
 
+import logging
+
+from django.core.exceptions import RequestDataTooBig
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -11,11 +14,14 @@ from workspace.serializers import (
     ActiveWorkspaceUpsertSerializer,
 )
 from workspace.services import (
+    WorkspacePayloadTooLargeError,
     WorkspaceVersionConflictError,
     clear_user_workspace,
     get_user_workspace,
     upsert_user_workspace,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class ActiveWorkspaceView(APIView):
@@ -35,7 +41,26 @@ class ActiveWorkspaceView(APIView):
         )
 
     def put(self, request):
-        if not isinstance(request.data, dict):
+        try:
+            body_data = request.data
+        except RequestDataTooBig:
+            logger.warning(
+                'ActiveWorkspaceView PUT rejected RequestDataTooBig for user_id=%s.',
+                getattr(request.user, 'id', None),
+            )
+            return Response(
+                {
+                    'status': 'error',
+                    'error_code': 'payload_too_large',
+                    'message': (
+                        'Active workspace payload is too large to sync cleanly. '
+                        'Large transient forecast caches are excluded automatically; simplify or clear large panels before retrying.'
+                    ),
+                },
+                status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            )
+
+        if not isinstance(body_data, dict):
             return Response(
                 {
                     'status': 'error',
@@ -45,7 +70,7 @@ class ActiveWorkspaceView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        serializer = ActiveWorkspaceUpsertSerializer(data=request.data)
+        serializer = ActiveWorkspaceUpsertSerializer(data=body_data)
         if not serializer.is_valid():
             return Response(
                 {
@@ -80,6 +105,24 @@ class ActiveWorkspaceView(APIView):
                     ).data,
                 },
                 status=status.HTTP_409_CONFLICT,
+            )
+        except WorkspacePayloadTooLargeError as exc:
+            logger.warning(
+                'ActiveWorkspaceView PUT rejected oversized payload (%s > %s bytes) for user_id=%s.',
+                exc.payload_bytes,
+                exc.max_bytes,
+                getattr(request.user, 'id', None),
+            )
+            return Response(
+                {
+                    'status': 'error',
+                    'error_code': 'payload_too_large',
+                    'message': (
+                        'Active workspace payload exceeds the maximum allowed sync size. '
+                        'Large transient forecast data has already been excluded; try resetting simulation or advisor results.'
+                    ),
+                },
+                status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             )
         except DjangoValidationError as exc:
             message = exc.messages[0] if getattr(exc, 'messages', None) else str(exc)

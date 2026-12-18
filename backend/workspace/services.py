@@ -9,7 +9,7 @@ from django.db import IntegrityError, transaction
 
 from workspace.models import ActiveWorkspace
 
-DEFAULT_MAX_WORKSPACE_BYTES = 3_145_728  # 3.0 MiB serialized UTF-8 JSON limit
+DEFAULT_MAX_WORKSPACE_BYTES = 2_000_000  # 2.0 MB serialized UTF-8 JSON limit (below Django's 2.5 MiB upload ceiling)
 
 SENSITIVE_KEY_TOKENS = frozenset(
     {
@@ -39,6 +39,17 @@ class WorkspaceVersionConflictError(Exception):
         )
 
 
+class WorkspacePayloadTooLargeError(Exception):
+    """Raised when serialized workspace payload exceeds the configured maximum byte limit."""
+
+    def __init__(self, payload_bytes, max_bytes):
+        self.payload_bytes = payload_bytes
+        self.max_bytes = max_bytes
+        super().__init__(
+            f'Workspace payload ({payload_bytes} bytes) exceeds the maximum allowed size ({max_bytes} bytes).'
+        )
+
+
 def get_max_workspace_bytes():
     configured = getattr(
         settings, 'WEATHERROUTE_MAX_WORKSPACE_BYTES', DEFAULT_MAX_WORKSPACE_BYTES
@@ -65,6 +76,29 @@ def sanitize_workspace_value(value):
     if isinstance(value, (str, int, float, bool)) or value is None:
         return value
     return str(value)
+
+
+def compact_workspace_payload(payload):
+    """
+    Strip large transient 0-48h hourly forecast cache blobs on the server while
+    strictly preserving essential route geometry, forecast view settings, and user controls.
+    """
+    if not isinstance(payload, dict):
+        return {}
+
+    cleaned = dict(payload)
+    forecast_state = cleaned.get('forecast_state')
+    if isinstance(forecast_state, dict):
+        fs_copy = dict(forecast_state)
+        raw_cache = fs_copy.get('forecastCache')
+        if isinstance(raw_cache, dict) and raw_cache:
+            fs_copy['forecastCache'] = {}
+            cleaned['forecast_state'] = fs_copy
+            cleaned.setdefault(
+                'compaction_notice',
+                'Large transient 0-48h hourly forecast windows were excluded to keep workspace sync compact; route geometry and settings remain preserved.',
+            )
+    return cleaned
 
 
 def _clean_text(value, max_len=255, default=''):
@@ -111,7 +145,7 @@ def upsert_user_workspace(user, validated_data, *, base_version=None, force_over
     if not isinstance(raw_payload, dict):
         raise ValidationError('Workspace payload must be a JSON object.')
 
-    clean_payload = sanitize_workspace_value(raw_payload)
+    clean_payload = compact_workspace_payload(sanitize_workspace_value(raw_payload))
 
     canonical_envelope = {
         'origin': origin,
@@ -126,9 +160,7 @@ def upsert_user_workspace(user, validated_data, *, base_version=None, force_over
     max_bytes = get_max_workspace_bytes()
 
     if payload_bytes > max_bytes:
-        raise ValidationError(
-            f'Workspace payload exceeds the maximum allowed size ({max_bytes} bytes).'
-        )
+        raise WorkspacePayloadTooLargeError(payload_bytes, max_bytes)
 
     content_hash = hashlib.sha256(encoded).hexdigest()
 

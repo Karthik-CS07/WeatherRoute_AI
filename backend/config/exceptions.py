@@ -2,6 +2,7 @@
 
 import logging
 
+from django.core.exceptions import RequestDataTooBig
 from django.db import DatabaseError, InterfaceError, OperationalError
 from rest_framework import status
 from rest_framework.response import Response
@@ -50,6 +51,20 @@ def custom_exception_handler(exc, context):
                 'details': response.data,
             }
         return response
+
+    if isinstance(exc, RequestDataTooBig):
+        logger.warning('Rejected oversized request body cleanly (413): %s', type(exc).__name__)
+        return Response(
+            {
+                'status': 'error',
+                'error_code': 'payload_too_large',
+                'message': (
+                    'Request payload exceeds the maximum allowed upload size. '
+                    'Large transient forecast caches are excluded automatically; simplify or clear unused panels before syncing.'
+                ),
+            },
+            status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+        )
 
     if isinstance(exc, (OperationalError, InterfaceError, DatabaseError)):
         logger.warning('Database error intercepted by exception handler: %s', type(exc).__name__)

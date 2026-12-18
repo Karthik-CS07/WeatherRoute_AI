@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import ConnectionStatusCard from '../components/ConnectionStatusCard';
 import RouteComparisonGrid from '../components/RouteComparisonGrid';
@@ -31,10 +31,17 @@ export default function DashboardPage({ health, user, onNavigateHistory }) {
     setSelectedHotspotId(selections?.selectedHotspotId || null);
   }, []);
 
+  const uiSelections = useMemo(
+    () => ({
+      selectedCheckpointId,
+      selectedHotspotId,
+    }),
+    [selectedCheckpointId, selectedHotspotId]
+  );
+
   const workspace = useActiveWorkspace({
     user,
     healthStatus: health?.status,
-    healthLastChecked: health?.lastChecked,
     planner,
     weather,
     risk,
@@ -42,10 +49,7 @@ export default function DashboardPage({ health, user, onNavigateHistory }) {
     forecast,
     departureAdvisor,
     simulation,
-    uiSelections: {
-      selectedCheckpointId,
-      selectedHotspotId,
-    },
+    uiSelections,
     onHydrateUiSelections: handleHydrateUiSelections,
   });
 

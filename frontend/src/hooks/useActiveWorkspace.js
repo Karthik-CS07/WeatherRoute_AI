@@ -7,12 +7,17 @@ import {
 } from '../services/api';
 import { isTransientHealthError } from '../utils/healthUtils';
 import {
+  MAX_AUTO_SYNC_RETRIES,
   buildWorkspaceEnvelope,
+  classifyWorkspaceSyncError,
   clearLocalWorkspaceBackup,
+  compactWorkspaceEnvelope,
   computeWorkspaceFingerprint,
+  createWorkspaceRetryController,
   isWorkspaceEnvelopeEmpty,
   readLocalWorkspaceBackup,
   resolveWorkspaceRecovery,
+  validateWorkspaceSyncPayload,
   writeLocalWorkspaceBackup,
 } from '../utils/workspaceUtils';
 
@@ -21,12 +26,12 @@ const ACTION_FLUSH_MS = 150;
 
 /**
  * Manages authenticated active workspace auto-save, local offline recovery,
- * single-flight version-safe sync, restoration after refresh, and explicit clear.
+ * single-flight version-safe sync, bounded exponential backoff, permanent-error
+ * loop protection, restoration after refresh, and explicit clear.
  */
 export function useActiveWorkspace({
   user,
   healthStatus = null,
-  healthLastChecked = null,
   planner,
   weather,
   risk,
@@ -64,12 +69,25 @@ export function useActiveWorkspace({
   const localFingerprintRef = useRef('');
   const structuralKeyRef = useRef('');
   const debounceTimerRef = useRef(null);
+  const retryControllerRef = useRef(null);
+  if (!retryControllerRef.current) {
+    retryControllerRef.current = createWorkspaceRetryController({
+      maxRetries: MAX_AUTO_SYNC_RETRIES,
+    });
+  }
+  const prevHealthStatusRef = useRef(healthStatus);
   const inFlightSaveRef = useRef(false);
   const queuedEnvelopeRef = useRef(null);
   const forceNextSaveRef = useRef(false);
   const pendingLocalSyncRef = useRef(false);
+  const currentEnvelopeRef = useRef(null);
+  const flushSaveRef = useRef(null);
   const conflictRef = useRef(null);
   conflictRef.current = conflictState;
+
+  const clearRetryTimer = useCallback(() => {
+    retryControllerRef.current?.clearTimer();
+  }, []);
 
   const applyEnvelopeToHooks = useCallback(
     (envelope) => {
@@ -110,20 +128,27 @@ export function useActiveWorkspace({
   );
 
   const flushSaveEnvelope = useCallback(
-    async (envelope, { forceOverwrite = false } = {}) => {
+    async (envelope, { forceOverwrite = false, manual = false } = {}) => {
       if (!userId || !readyRef.current || !envelope) {
         return null;
       }
 
+      const compacted = compactWorkspaceEnvelope(envelope);
+      const fingerprint = computeWorkspaceFingerprint(compacted);
+      const retryCtrl = retryControllerRef.current;
+
+      if (!manual && !forceOverwrite && retryCtrl?.isAutoBlocked(fingerprint)) {
+        return null;
+      }
+
       if (inFlightSaveRef.current) {
-        queuedEnvelopeRef.current = envelope;
+        queuedEnvelopeRef.current = compacted;
         if (forceOverwrite) {
           forceNextSaveRef.current = true;
         }
         return null;
       }
 
-      const fingerprint = computeWorkspaceFingerprint(envelope);
       if (
         !forceOverwrite &&
         fingerprint === syncedFingerprintRef.current &&
@@ -133,27 +158,65 @@ export function useActiveWorkspace({
       }
 
       // Skip saving completely blank initial state before any workspace row exists.
-      if (serverVersionRef.current === null && isWorkspaceEnvelopeEmpty(envelope)) {
+      if (serverVersionRef.current === null && isWorkspaceEnvelopeEmpty(compacted)) {
         return null;
       }
 
+      const sizeValidation = validateWorkspaceSyncPayload(compacted, {
+        baseVersion: serverVersionRef.current,
+        forceOverwrite,
+      });
+      if (!sizeValidation.ok) {
+        retryCtrl?.markPermanentFailure(fingerprint);
+        pendingLocalSyncRef.current = true;
+        writeLocalWorkspaceBackup(userId, {
+          baseVersion: serverVersionRef.current,
+          pendingSync: true,
+          envelope: compacted,
+        });
+        setSaveState((prev) => {
+          if (
+            prev.status === 'error' &&
+            prev.error === sizeValidation.error &&
+            prev.pendingLocalSync
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            status: 'error',
+            error: sizeValidation.error,
+            pendingLocalSync: true,
+          };
+        });
+        return null;
+      }
+
+      retryCtrl?.clearTimer();
       inFlightSaveRef.current = true;
-      setSaveState((prev) => ({
-        ...prev,
-        status: 'saving',
-        error: null,
-      }));
+      setSaveState((prev) => {
+        if (prev.status === 'saving' && prev.error === null) {
+          return prev;
+        }
+        return {
+          ...prev,
+          status: 'saving',
+          error: null,
+        };
+      });
+
+      let shouldScheduleTransientRetry = false;
 
       try {
         const res = await saveWorkspace({
           baseVersion: serverVersionRef.current,
           forceOverwrite,
-          origin: envelope.origin,
-          destination: envelope.destination,
-          departureInput: envelope.departure_input,
-          loadProfile: envelope.load_profile,
-          selectedRouteId: envelope.selected_route_id,
-          payload: envelope.payload,
+          origin: compacted.origin,
+          destination: compacted.destination,
+          departureInput: compacted.departure_input,
+          loadProfile: compacted.load_profile,
+          selectedRouteId: compacted.selected_route_id,
+          payload: compacted.payload,
         });
 
         if (!mountedRef.current) {
@@ -163,9 +226,10 @@ export function useActiveWorkspace({
         const savedVersion = res?.workspace?.version ?? serverVersionRef.current;
         serverVersionRef.current = savedVersion;
         syncedFingerprintRef.current = fingerprint;
+        retryCtrl?.markSuccess();
         pendingLocalSyncRef.current = false;
         setConflictState(null);
-        setCompactionNotice(envelope.payload?.compaction_notice || null);
+        setCompactionNotice(compacted.payload?.compaction_notice || null);
 
         clearLocalWorkspaceBackup(userId);
 
@@ -183,20 +247,23 @@ export function useActiveWorkspace({
           return null;
         }
 
-        if (err?.status === 409 && err?.payload?.error_code === 'version_conflict') {
+        const classification = classifyWorkspaceSyncError(err);
+
+        if (classification.isConflict) {
           const serverWorkspace = err.payload.server_workspace || null;
           if (serverWorkspace) {
             serverVersionRef.current = serverWorkspace.version;
           }
+          retryCtrl?.markPermanentFailure(fingerprint);
           pendingLocalSyncRef.current = true;
           writeLocalWorkspaceBackup(userId, {
             baseVersion: serverWorkspace?.version ?? serverVersionRef.current,
             pendingSync: true,
-            envelope,
+            envelope: compacted,
           });
           setConflictState({
             serverWorkspace,
-            localEnvelope: envelope,
+            localEnvelope: compacted,
             message:
               err.message ||
               'Workspace version conflict: another revision was saved on the server.',
@@ -210,22 +277,39 @@ export function useActiveWorkspace({
           return null;
         }
 
-        // Preserve pending changes locally when offline / backend unreachable / 5xx
+        // Preserve pending changes locally regardless of error type.
         pendingLocalSyncRef.current = true;
         writeLocalWorkspaceBackup(userId, {
           baseVersion: serverVersionRef.current,
           pendingSync: true,
-          envelope,
+          envelope: compacted,
         });
 
-        setSaveState((prev) => ({
-          ...prev,
-          status: 'error',
-          error:
-            err?.message ||
-            'Unable to sync active workspace to server. Changes remain backed up locally.',
-          pendingLocalSync: true,
-        }));
+        const nextError =
+          err?.message ||
+          'Unable to sync active workspace to server. Changes remain backed up locally.';
+
+        if (classification.category === 'permanent') {
+          retryCtrl?.markPermanentFailure(fingerprint);
+        } else {
+          shouldScheduleTransientRetry = true;
+        }
+
+        setSaveState((prev) => {
+          if (
+            prev.status === 'error' &&
+            prev.error === nextError &&
+            prev.pendingLocalSync
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            status: 'error',
+            error: nextError,
+            pendingLocalSync: true,
+          };
+        });
         return null;
       } finally {
         inFlightSaveRef.current = false;
@@ -235,12 +319,35 @@ export function useActiveWorkspace({
         forceNextSaveRef.current = false;
 
         if (queued && mountedRef.current && !conflictRef.current) {
-          flushSaveEnvelope(queued, { forceOverwrite: queuedForce });
+          flushSaveRef.current?.(queued, { forceOverwrite: queuedForce });
+        } else if (
+          shouldScheduleTransientRetry &&
+          mountedRef.current &&
+          pendingLocalSyncRef.current &&
+          !conflictRef.current
+        ) {
+          retryCtrl?.scheduleTransientRetry(() => {
+            if (
+              !mountedRef.current ||
+              !pendingLocalSyncRef.current ||
+              conflictRef.current ||
+              inFlightSaveRef.current
+            ) {
+              return;
+            }
+            const latestBackup = readLocalWorkspaceBackup(userId);
+            const target = latestBackup?.envelope || currentEnvelopeRef.current;
+            if (target) {
+              flushSaveRef.current?.(target);
+            }
+          });
         }
       }
     },
     [userId]
   );
+
+  flushSaveRef.current = flushSaveEnvelope;
 
   // Restore workspace on mount / user switch before enabling auto-save.
   useEffect(() => {
@@ -382,8 +489,9 @@ export function useActiveWorkspace({
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
       }
+      clearRetryTimer();
     };
-  }, [userId, restoreTrigger]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [userId, restoreTrigger, clearRetryTimer]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const currentEnvelope = useMemo(
     () =>
@@ -397,11 +505,31 @@ export function useActiveWorkspace({
         weatherByRoute: weather.weatherByRoute,
         riskByRoute: risk.riskByRoute,
         recommendationData: recommendations.data,
-        forecastState: forecast,
-        departureAdvisorState: departureAdvisor,
-        simulationState: simulation,
-        uiSelections,
-        clientUpdatedAt: new Date().toISOString(),
+        forecastState: {
+          selectedHourOffset: forecast.selectedHourOffset,
+          viewMode: forecast.viewMode,
+          heatmapEnabled: forecast.heatmapEnabled,
+        },
+        departureAdvisorState: {
+          data: departureAdvisor.data,
+          selectedScenarioId: departureAdvisor.selectedScenarioId,
+          scenarioViewActive: departureAdvisor.scenarioViewActive,
+        },
+        simulationState: {
+          data: simulation.data,
+          simulationViewActive: simulation.simulationViewActive,
+          simulationName: simulation.simulationName,
+          simulatedLoadProfile: simulation.simulatedLoadProfile,
+          departureDelayHours: simulation.departureDelayHours,
+          enabledOverrides: simulation.enabledOverrides,
+          overrideValues: simulation.overrideValues,
+          applyToAllCheckpoints: simulation.applyToAllCheckpoints,
+          affectedCheckpointIds: simulation.affectedCheckpointIds,
+        },
+        uiSelections: {
+          selectedCheckpointId: uiSelections?.selectedCheckpointId || null,
+          selectedHotspotId: uiSelections?.selectedHotspotId || null,
+        },
       }),
     [
       planner.origin,
@@ -413,12 +541,26 @@ export function useActiveWorkspace({
       weather.selectedRouteId,
       weather.weatherByRoute,
       recommendations.data,
-      forecast,
-      departureAdvisor,
-      simulation,
-      uiSelections,
+      forecast.selectedHourOffset,
+      forecast.viewMode,
+      forecast.heatmapEnabled,
+      departureAdvisor.data,
+      departureAdvisor.selectedScenarioId,
+      departureAdvisor.scenarioViewActive,
+      simulation.data,
+      simulation.simulationViewActive,
+      simulation.simulationName,
+      simulation.simulatedLoadProfile,
+      simulation.departureDelayHours,
+      simulation.enabledOverrides,
+      simulation.overrideValues,
+      simulation.applyToAllCheckpoints,
+      simulation.affectedCheckpointIds,
+      uiSelections?.selectedCheckpointId,
+      uiSelections?.selectedHotspotId,
     ]
   );
+  currentEnvelopeRef.current = currentEnvelope;
 
   // Structural fingerprint triggers faster saves after completed workflow actions.
   const structuralKey = useMemo(
@@ -433,7 +575,7 @@ export function useActiveWorkspace({
           (k) => risk.riskByRoute[k]?.status === 'loaded'
         ),
         hasRec: Boolean(recommendations.data),
-        forecastKeys: Object.keys(forecast.forecastCache || {}),
+        forecastViewMode: forecast.viewMode,
         hasAdvisor: Boolean(departureAdvisor.data),
         scenarioViewActive: Boolean(departureAdvisor.scenarioViewActive),
         hasSim: Boolean(simulation.data),
@@ -445,7 +587,7 @@ export function useActiveWorkspace({
       weather.weatherByRoute,
       risk.riskByRoute,
       recommendations.data,
-      forecast.forecastCache,
+      forecast.viewMode,
       departureAdvisor.data,
       departureAdvisor.scenarioViewActive,
       simulation.data,
@@ -470,6 +612,8 @@ export function useActiveWorkspace({
     }
 
     localFingerprintRef.current = fingerprint;
+    // New user edits clear any prior permanent-failure block and reset transient retry backoff.
+    retryControllerRef.current?.noteFingerprintChanged(fingerprint);
 
     // Never save completely blank untouched workspaces.
     if (serverVersionRef.current === null && isWorkspaceEnvelopeEmpty(currentEnvelope)) {
@@ -507,26 +651,48 @@ export function useActiveWorkspace({
     currentEnvelope,
     structuralKey,
     flushSaveEnvelope,
+    clearRetryTimer,
   ]);
 
-  // Retry synchronizing unsaved local changes whenever network/backend becomes reachable.
+  // Retry synchronizing unsaved local changes ONLY when network/backend genuinely reconnects,
+  // never automatically retrying blocked permanent 4xx errors or overlapping active backoff timers.
   useEffect(() => {
+    const prevHealth = prevHealthStatusRef.current;
+    prevHealthStatusRef.current = healthStatus;
+
     if (!userId || restorationStatus !== 'ready') {
       return undefined;
     }
 
     const retryPendingSync = () => {
-      if (!pendingLocalSyncRef.current || conflictRef.current || inFlightSaveRef.current) {
+      const retryCtrl = retryControllerRef.current;
+      if (
+        !pendingLocalSyncRef.current ||
+        conflictRef.current ||
+        inFlightSaveRef.current ||
+        retryCtrl?.hasPendingTimer()
+      ) {
         return;
       }
       const backup = readLocalWorkspaceBackup(userId);
-      const envelopeToSync = backup?.envelope || currentEnvelope;
-      if (envelopeToSync) {
-        flushSaveEnvelope(envelopeToSync);
+      const envelopeToSync = compactWorkspaceEnvelope(
+        backup?.envelope || currentEnvelopeRef.current
+      );
+      if (!envelopeToSync) {
+        return;
       }
+      const fp = computeWorkspaceFingerprint(envelopeToSync);
+      if (retryCtrl?.isAutoBlocked(fp)) {
+        return;
+      }
+      flushSaveRef.current?.(envelopeToSync);
     };
 
-    if (healthStatus === 'connected' && pendingLocalSyncRef.current) {
+    if (
+      prevHealth !== 'connected' &&
+      healthStatus === 'connected' &&
+      pendingLocalSyncRef.current
+    ) {
       retryPendingSync();
     }
 
@@ -537,21 +703,24 @@ export function useActiveWorkspace({
       unsubscribe();
       window.removeEventListener('online', retryPendingSync);
     };
-  }, [userId, restorationStatus, healthStatus, healthLastChecked, currentEnvelope, flushSaveEnvelope]);
+  }, [userId, restorationStatus, healthStatus]);
 
   const syncNow = useCallback(() => {
     if (!userId || restorationStatus !== 'ready') {
       return;
     }
+    retryControllerRef.current?.markManualRetry();
     const backup = readLocalWorkspaceBackup(userId);
-    flushSaveEnvelope(backup?.pendingSync ? backup.envelope : currentEnvelope);
-  }, [userId, restorationStatus, currentEnvelope, flushSaveEnvelope]);
+    const target = backup?.pendingSync ? backup.envelope : currentEnvelopeRef.current;
+    flushSaveEnvelope(target, { manual: true });
+  }, [userId, restorationStatus, flushSaveEnvelope]);
 
   const resolveConflictKeepServer = useCallback(() => {
     if (!conflictState?.serverWorkspace || !userId) {
       return;
     }
     const serverWs = conflictState.serverWorkspace;
+    retryControllerRef.current?.markSuccess();
     applyEnvelopeToHooks(serverWs);
     serverVersionRef.current = serverWs.version;
     const fp = computeWorkspaceFingerprint(serverWs);
@@ -575,9 +744,10 @@ export function useActiveWorkspace({
       return;
     }
     const localEnv = conflictState.localEnvelope;
+    retryControllerRef.current?.markManualRetry();
     applyEnvelopeToHooks(localEnv);
     setConflictState(null);
-    flushSaveEnvelope(localEnv, { forceOverwrite: true });
+    flushSaveEnvelope(localEnv, { forceOverwrite: true, manual: true });
   }, [conflictState, applyEnvelopeToHooks, flushSaveEnvelope]);
 
   const clearWorkspace = useCallback(async () => {
@@ -587,6 +757,7 @@ export function useActiveWorkspace({
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current);
     }
+    retryControllerRef.current?.markSuccess();
     setIsClearing(true);
     try {
       await clearServerWorkspace();
