@@ -20,7 +20,12 @@ from simulations.configuration import (
 from simulations.exceptions import InvalidSimulationInputError
 from weather.exceptions import WeatherError
 from weather.serializers import parse_iso_datetime
-from weather.services.open_meteo_service import fetch_hourly_forecast, validate_lat_lon
+from weather.services.open_meteo_service import (
+    fetch_hourly_forecasts_batch,
+    fetch_hourly_forecasts_batch_with_errors,
+    quantize_coordinate,
+    validate_lat_lon,
+)
 from weather.services.weather_checkpoint_service import (
     calculate_checkpoint_arrival_time,
     generate_route_checkpoints,
@@ -152,10 +157,14 @@ def _resolve_baseline_route_checkpoints(route_data, baseline_cp_map, baseline_de
             duration_seconds=duration_seconds,
             departure_datetime=baseline_departure_dt,
         )
+        forecasts_map = fetch_hourly_forecasts_batch(
+            [(cp['latitude'], cp['longitude']) for cp in generated['checkpoints']]
+        )
         resolved = []
         for cp in generated['checkpoints']:
             arrival_dt = cp.pop('_arrival_dt')
-            forecast_payload = fetch_hourly_forecast(cp['latitude'], cp['longitude'])
+            qkey = quantize_coordinate(cp['latitude'], cp['longitude'])
+            forecast_payload = forecasts_map[qkey]
             weather = match_forecast_to_arrival(forecast_payload, arrival_dt)
             resolved.append({**cp, 'weather': weather})
         return resolved
@@ -470,6 +479,15 @@ def run_what_if_simulation(
         simulated_departure_dt = None
 
     # Build isolated simulated checkpoints
+    delayed_batch = None
+    if departure_delay_hours > 0:
+        delayed_coords = [
+            (cp['latitude'], cp['longitude'])
+            for base_snapshot in baseline_route_inputs
+            for cp in base_snapshot['checkpoints']
+        ]
+        delayed_batch = fetch_hourly_forecasts_batch_with_errors(delayed_coords)
+
     simulated_route_inputs = []
     total_affected_checkpoints = 0
 
@@ -494,9 +512,10 @@ def run_what_if_simulation(
                 )
                 sim_cp['estimated_arrival_time'] = new_arrival_dt.isoformat()
                 try:
-                    forecast_payload = fetch_hourly_forecast(
-                        base_cp['latitude'], base_cp['longitude']
-                    )
+                    qkey = quantize_coordinate(base_cp['latitude'], base_cp['longitude'])
+                    forecast_payload = delayed_batch['forecasts'].get(qkey)
+                    if forecast_payload is None:
+                        raise delayed_batch['errors'].get(qkey) or WeatherError()
                     sim_weather = match_forecast_to_arrival(forecast_payload, new_arrival_dt)
                 except WeatherError as exc:
                     upstream_errors.append(exc)

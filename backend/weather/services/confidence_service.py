@@ -216,7 +216,10 @@ def assess_checkpoint_confidence(
 
     fetched_raw = weather.get('fetched_at') or weather.get('forecast_generated_at')
     fetched_dt = _parse_optional_iso_datetime(fetched_raw)
-    explicit_stale = bool(weather.get('is_stale') or weather.get('stale'))
+    is_stale_fallback = bool(weather.get('is_stale_fallback'))
+    explicit_stale = bool(
+        weather.get('is_stale') or weather.get('stale') or is_stale_fallback
+    )
 
     age_hours = None
     is_stale = explicit_stale
@@ -224,7 +227,9 @@ def assess_checkpoint_confidence(
     if explicit_stale and fetched_dt in (None, 'INVALID'):
         freshness_status = 'STALE'
         freshness_score = cfg['very_stale_score']
-        reduction_reasons.append('Weather record is flagged as stale.')
+        reduction_reasons.append(
+            weather.get('stale_reason') or 'Weather record is flagged as stale fallback cache.'
+        )
     elif fetched_dt == 'INVALID':
         freshness_status = 'UNKNOWN'
         freshness_score = None
@@ -247,10 +252,16 @@ def assess_checkpoint_confidence(
         if age_hours > cfg['stale_age_threshold_hours'] or explicit_stale:
             freshness_status = 'STALE'
             is_stale = True
-            freshness_score = min(freshness_score, 30.0)
-            reduction_reasons.append(
-                f'Weather forecast record is stale ({age_hours}h old).'
-            )
+            freshness_score = min(freshness_score, 40.0 if is_stale_fallback else 30.0)
+            if is_stale_fallback:
+                reduction_reasons.append(
+                    weather.get('stale_reason')
+                    or f'Using bounded stale cached forecast ({age_hours}h old).'
+                )
+            else:
+                reduction_reasons.append(
+                    f'Weather forecast record is stale ({age_hours}h old).'
+                )
         else:
             freshness_status = 'FRESH' if age_hours <= 6.0 else 'AGING'
             if age_hours > 6.0:
@@ -280,6 +291,8 @@ def assess_checkpoint_confidence(
 
     if freshness_score is None:
         raw_score -= cfg['unknown_age_penalty']
+    elif is_stale_fallback:
+        raw_score -= cfg.get('stale_fallback_penalty', 12.0)
 
     is_simulated = bool(
         checkpoint.get('is_simulated_override')
@@ -337,11 +350,13 @@ def assess_checkpoint_confidence(
                 'score': freshness_score,
                 'age_hours': age_hours,
                 'stale': is_stale,
+                'is_stale_fallback': is_stale_fallback,
                 'fetched_at': fetched_raw if fetched_dt != 'INVALID' else None,
             },
             'source': {
                 'name': source_name,
                 'is_simulated_override': is_simulated,
+                'is_stale_fallback': is_stale_fallback,
             },
         },
         'missing_fields': missing_fields,

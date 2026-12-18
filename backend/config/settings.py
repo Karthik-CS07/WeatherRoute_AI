@@ -10,6 +10,7 @@ from django.core.management.utils import get_random_secret_key
 from dotenv import load_dotenv
 
 from config.db_config import build_database_config
+from weather.cache_backend import build_cache_config
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -310,5 +311,16 @@ OPEN_METEO_FORECAST_URL = os.getenv(
     'OPEN_METEO_FORECAST_URL',
     'https://api.open-meteo.com/v1/forecast',
 ).strip()
-OPEN_METEO_TIMEOUT_SECONDS = int(os.getenv('OPEN_METEO_TIMEOUT_SECONDS', '10'))
-OPEN_METEO_CACHE_TTL_SECONDS = int(os.getenv('OPEN_METEO_CACHE_TTL_SECONDS', '900'))
+OPEN_METEO_TIMEOUT_SECONDS = _parse_int_env('OPEN_METEO_TIMEOUT_SECONDS', 10)
+OPEN_METEO_CACHE_TTL_SECONDS = _parse_int_env('OPEN_METEO_CACHE_TTL_SECONDS', 1800)
+OPEN_METEO_STALE_TTL_SECONDS = _parse_int_env('OPEN_METEO_STALE_TTL_SECONDS', 21600)
+OPEN_METEO_RATE_LIMIT_COOLDOWN_SECONDS = _parse_int_env(
+    'OPEN_METEO_RATE_LIMIT_COOLDOWN_SECONDS',
+    60,
+)
+OPEN_METEO_BATCH_SIZE = max(1, min(50, _parse_int_env('OPEN_METEO_BATCH_SIZE', 25)))
+
+CACHES = build_cache_config(
+    DATABASES,
+    default_timeout=OPEN_METEO_CACHE_TTL_SECONDS,
+)

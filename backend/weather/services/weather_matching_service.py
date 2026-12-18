@@ -112,6 +112,10 @@ def _build_weather_record_at_index(
             record['data_source'] = source_meta['data_source']
         if source_meta.get('fetched_at'):
             record['fetched_at'] = source_meta['fetched_at']
+        if 'is_stale_fallback' in source_meta:
+            record['is_stale_fallback'] = bool(source_meta['is_stale_fallback'])
+        if source_meta.get('stale_reason'):
+            record['stale_reason'] = source_meta['stale_reason']
     return record
 
 

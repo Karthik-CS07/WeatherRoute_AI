@@ -16,7 +16,11 @@ from weather.serializers import (
     WeatherConfidenceRequestSerializer,
 )
 from weather.services.confidence_service import assess_route_weather_confidence
-from weather.services.open_meteo_service import fetch_hourly_forecast
+from weather.services.open_meteo_service import (
+    fetch_hourly_forecast,
+    fetch_hourly_forecasts_batch_with_errors,
+    quantize_coordinate,
+)
 from weather.services.route_forecast_service import generate_route_forecast_window
 from weather.services.weather_checkpoint_service import generate_route_checkpoints
 from weather.services.weather_matching_service import match_forecast_to_arrival
@@ -110,14 +114,22 @@ class RouteCheckpointsWeatherView(APIView):
         partial_count = 0
         unavailable_count = 0
 
+        coordinates = [(cp['latitude'], cp['longitude']) for cp in raw_checkpoints]
+        batch_result = fetch_hourly_forecasts_batch_with_errors(coordinates)
+        forecasts_map = batch_result['forecasts']
+        errors_map = batch_result['errors']
+
         for checkpoint in raw_checkpoints:
             arrival_dt = checkpoint.pop('_arrival_dt')
             try:
-                forecast_payload = fetch_hourly_forecast(
-                    checkpoint['latitude'],
-                    checkpoint['longitude'],
-                )
-                weather = match_forecast_to_arrival(forecast_payload, arrival_dt)
+                qkey = quantize_coordinate(checkpoint['latitude'], checkpoint['longitude'])
+                forecast_payload = forecasts_map.get(qkey)
+                if forecast_payload is not None:
+                    weather = match_forecast_to_arrival(forecast_payload, arrival_dt)
+                else:
+                    exc = errors_map.get(qkey) or WeatherError()
+                    upstream_errors.append(exc)
+                    weather = _unavailable_checkpoint_weather(exc.message)
             except WeatherError as exc:
                 upstream_errors.append(exc)
                 weather = _unavailable_checkpoint_weather(exc.message)

@@ -10,7 +10,11 @@ from weather.services.confidence_service import (
     assess_checkpoint_confidence,
     assess_route_weather_confidence,
 )
-from weather.services.open_meteo_service import fetch_hourly_forecast, validate_lat_lon
+from weather.services.open_meteo_service import (
+    fetch_hourly_forecasts_batch_with_errors,
+    quantize_coordinate,
+    validate_lat_lon,
+)
 from weather.services.weather_matching_service import extract_forecast_window
 
 MAX_FORECAST_HORIZON_HOURS = 48
@@ -74,9 +78,18 @@ def generate_route_forecast_window(
     forecast_start_time = None
     forecast_end_time = None
 
+    batch_result = fetch_hourly_forecasts_batch_with_errors(
+        [(cp['latitude'], cp['longitude']) for cp in validated_checkpoints]
+    )
+    forecasts_map = batch_result['forecasts']
+    errors_map = batch_result['errors']
+
     for cp in validated_checkpoints:
         try:
-            raw_payload = fetch_hourly_forecast(cp['latitude'], cp['longitude'])
+            qkey = quantize_coordinate(cp['latitude'], cp['longitude'])
+            raw_payload = forecasts_map.get(qkey)
+            if raw_payload is None:
+                raise errors_map.get(qkey) or WeatherError()
             window = extract_forecast_window(
                 raw_payload,
                 reference_datetime=ref_dt,

@@ -1,5 +1,6 @@
 """Automated unit and API tests for recommendations (mocked/deterministic)."""
 
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
 
@@ -249,6 +250,17 @@ def _mock_om_response(status_code=200, json_data=None):
     return resp
 
 
+def _batch_om_side_effect(payload, status_code=200):
+    def _side_effect(url, params=None, timeout=None):
+        raw_lat = (params or {}).get('latitude')
+        if isinstance(raw_lat, str) and ',' in raw_lat:
+            count = len([x for x in raw_lat.split(',') if x.strip()])
+            return _mock_om_response(status_code, [deepcopy(payload) for _ in range(count)])
+        return _mock_om_response(status_code, payload)
+
+    return _side_effect
+
+
 def _hourly_forecast(
     start_utc,
     hours=48,
@@ -333,7 +345,7 @@ class DepartureAdvisorEndpointTests(TestCase):
             snow_fn=lambda h: 4.0 if h < 4 else 0.0,
             vis_fn=lambda h: 400.0 if h < 4 else 16000.0,
         )
-        mock_get.return_value = _mock_om_response(200, payload)
+        mock_get.side_effect = _batch_om_side_effect(payload)
 
         resp = self.client.post(
             self.url,
@@ -379,7 +391,7 @@ class DepartureAdvisorEndpointTests(TestCase):
     @patch('weather.services.open_meteo_service.requests.get')
     def test_horizon_limitation_and_no_recommendation(self, mock_get):
         start_utc = datetime(2026, 12, 17, 14, 0, tzinfo=timezone.utc)
-        mock_get.return_value = _mock_om_response(200, _hourly_forecast(start_utc, hours=10))
+        mock_get.side_effect = _batch_om_side_effect(_hourly_forecast(start_utc, hours=10))
 
         # Departure far outside the 10-hour mocked forecast horizon -> NO_RECOMMENDATION
         resp = self.client.post(
@@ -405,7 +417,7 @@ class DepartureAdvisorEndpointTests(TestCase):
         payload = _hourly_forecast(start_utc, hours=24)
         payload['hourly']['visibility'] = [None] * 24
         payload['hourly']['snowfall'] = [None] * 24
-        mock_get.return_value = _mock_om_response(200, payload)
+        mock_get.side_effect = _batch_om_side_effect(payload)
 
         # Omit checkpoints_by_route to verify automatic Phase 3 checkpoint generation
         resp = self.client.post(
@@ -467,3 +479,22 @@ class DepartureAdvisorEndpointTests(TestCase):
             format='json',
         )
         self.assertEqual(bad_profile.status_code, status.HTTP_400_BAD_REQUEST)
+
+    @patch('weather.services.open_meteo_service.requests.get')
+    def test_departure_advisor_prefetches_across_all_scenarios_in_single_batch(self, mock_get):
+        start_utc = datetime(2026, 12, 17, 14, 0, tzinfo=timezone.utc)
+        mock_get.side_effect = _batch_om_side_effect(_hourly_forecast(start_utc=start_utc, hours=48))
+
+        resp = self.client.post(
+            self.url,
+            {
+                'routes': self.routes,
+                'checkpoints_by_route': self.checkpoints_by_route,
+                'departure_datetime': '2026-12-17T08:00:00-06:00',
+                'load_profile': 'STANDARD_TRUCK',
+            },
+            format='json',
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        # 2 routes * 3 checkpoints * 6 departure offsets evaluated using 1 batched Open-Meteo call
+        self.assertEqual(mock_get.call_count, 1)

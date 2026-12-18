@@ -50,6 +50,7 @@ DEFAULT_CONFIDENCE_CONFIG = {
     'very_stale_score': 10.0,
     'stale_age_threshold_hours': 24.0,
     'unknown_age_penalty': 8.0,
+    'stale_fallback_penalty': 12.0,
     'missing_forecast_time_score': 0.0,
     'simulated_override_penalty': 15.0,
     'min_route_sufficiency_percentage': 50.0,

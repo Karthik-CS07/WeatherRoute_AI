@@ -1,5 +1,6 @@
 """Automated unit and API tests for the weather application (mocked Open-Meteo)."""
 
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
 
@@ -28,6 +29,17 @@ def _mock_open_meteo_response(status_code=200, json_data=None):
     resp.status_code = status_code
     resp.json.return_value = json_data
     return resp
+
+
+def _batch_open_meteo_side_effect(payload, status_code=200):
+    def _side_effect(url, params=None, timeout=None):
+        raw_lat = (params or {}).get('latitude')
+        if isinstance(raw_lat, str) and ',' in raw_lat:
+            count = len([x for x in raw_lat.split(',') if x.strip()])
+            return _mock_open_meteo_response(status_code, [deepcopy(payload) for _ in range(count)])
+        return _mock_open_meteo_response(status_code, payload)
+
+    return _side_effect
 
 
 def _sample_hourly_payload(start_utc=None, hours=48, overrides=None):
@@ -205,8 +217,7 @@ class WeatherApiEndpointTests(TestCase):
 
     @patch('weather.services.open_meteo_service.requests.get')
     def test_route_checkpoints_endpoint_success(self, mock_get):
-        mock_get.return_value = _mock_open_meteo_response(
-            200,
+        mock_get.side_effect = _batch_open_meteo_side_effect(
             _sample_hourly_payload(start_utc=datetime(2026, 12, 17, 12, 0, tzinfo=timezone.utc)),
         )
 
@@ -229,8 +240,7 @@ class WeatherApiEndpointTests(TestCase):
 
     @patch('weather.services.open_meteo_service.requests.get')
     def test_route_checkpoints_out_of_range_preserves_checkpoints(self, mock_get):
-        mock_get.return_value = _mock_open_meteo_response(
-            200,
+        mock_get.side_effect = _batch_open_meteo_side_effect(
             _sample_hourly_payload(start_utc=datetime(2026, 12, 17, 12, 0, tzinfo=timezone.utc), hours=24),
         )
         future_body = dict(self.valid_body, departure_datetime='2026-12-28T08:00:00-06:00')
@@ -333,8 +343,7 @@ class RouteForecast48HourEndpointTests(TestCase):
         wind_speeds[12] = 55.0
         wind_gusts[12] = 80.0
 
-        mock_get.return_value = _mock_open_meteo_response(
-            200,
+        mock_get.side_effect = _batch_open_meteo_side_effect(
             _sample_hourly_payload(
                 start_utc=start_utc,
                 hours=hours,
@@ -673,3 +682,237 @@ class WeatherDataConfidenceTests(TestCase):
             format='json',
         )
         self.assertEqual(bad_coord_resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class BatchWeatherFetchingAndResilienceTests(TestCase):
+    """Phase 16 tests for Open-Meteo coordinate batching, stale fallback, cooldown, and confidence impact."""
+
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+
+    def test_empty_coordinate_list_makes_zero_http_calls(self):
+        from weather.services.open_meteo_service import fetch_hourly_forecasts_batch
+
+        with patch('weather.services.open_meteo_service.requests.get') as mock_get:
+            result = fetch_hourly_forecasts_batch([])
+        self.assertEqual(result, {})
+        mock_get.assert_not_called()
+
+    @patch('weather.services.open_meteo_service.requests.get')
+    def test_deduplication_chunking_partial_cache_hit_and_coordinate_mapping(self, mock_get):
+        from django.test import override_settings
+        from weather.services.open_meteo_service import (
+            fetch_hourly_forecasts_batch,
+            quantize_coordinate,
+        )
+
+        # Two near-duplicate points within ~110m share one quantized bucket + 6 distinct coords = 7 unique
+        coords = [
+            (32.77671, -96.79701),
+            (32.77674, -96.79704),
+            (32.500, -96.500),
+            (32.200, -96.200),
+            (31.900, -95.900),
+            (31.600, -95.600),
+            (31.300, -95.400),
+            (31.000, -95.200),
+        ]
+
+        start_utc = datetime(2026, 12, 17, 12, 0, tzinfo=timezone.utc)
+
+        def _chunk_responder(url, params=None, timeout=None):
+            raw_lat = params['latitude']
+            lats = (
+                [float(x) for x in raw_lat.split(',')]
+                if isinstance(raw_lat, str)
+                else [float(raw_lat)]
+            )
+            payloads = []
+            for lat_val in lats:
+                temp_marker = round(lat_val * 10.0, 2)
+                payloads.append(
+                    _sample_hourly_payload(
+                        start_utc=start_utc,
+                        hours=12,
+                        overrides={'temperature_2m': [temp_marker] * 12},
+                    )
+                )
+            return _mock_open_meteo_response(200, payloads if len(payloads) > 1 else payloads[0])
+
+        mock_get.side_effect = _chunk_responder
+
+        # Chunk size 3 -> 7 unique coords fetched in 3 HTTP requests [3, 3, 1]
+        with override_settings(OPEN_METEO_BATCH_SIZE=3):
+            res1 = fetch_hourly_forecasts_batch(coords)
+
+        self.assertEqual(mock_get.call_count, 3)
+        self.assertEqual(len(res1), 7)
+        for lat, lon in coords:
+            qkey = quantize_coordinate(lat, lon)
+            self.assertAlmostEqual(
+                res1[qkey]['hourly']['temperature_2m'][0],
+                round(round(lat, 6) * 10.0, 2),
+                delta=0.05,
+            )
+
+        # Adding 1 new coord triggers only 1 HTTP call for the single uncached coordinate
+        mock_get.reset_mock()
+        with override_settings(OPEN_METEO_BATCH_SIZE=25):
+            res2 = fetch_hourly_forecasts_batch(coords + [(30.500, -95.000)])
+        self.assertEqual(mock_get.call_count, 1)
+        sent_params = mock_get.call_args.kwargs['params']
+        self.assertEqual(sent_params['latitude'], 30.5)
+        self.assertEqual(len(res2), 8)
+
+        # Subsequent call for all 8 makes 0 HTTP requests
+        mock_get.reset_mock()
+        res3 = fetch_hourly_forecasts_batch(coords + [(30.500, -95.000)])
+        self.assertEqual(mock_get.call_count, 0)
+        self.assertEqual(len(res3), 8)
+
+    @patch('weather.services.open_meteo_service.requests.get')
+    def test_malformed_batch_length_mismatch_never_falls_back_one_by_one(self, mock_get):
+        from weather.exceptions import MalformedWeatherResponseError
+        from weather.services.open_meteo_service import fetch_hourly_forecasts_batch
+
+        # 3 coords requested, upstream returns only 2 payloads
+        mock_get.return_value = _mock_open_meteo_response(
+            200, [_sample_hourly_payload(), _sample_hourly_payload()]
+        )
+        with self.assertRaises(MalformedWeatherResponseError):
+            fetch_hourly_forecasts_batch([(32.78, -96.80), (31.50, -96.00), (29.76, -95.36)])
+
+        self.assertEqual(mock_get.call_count, 1)
+
+    @patch('weather.services.open_meteo_service.requests.get')
+    def test_rate_limit_serves_explicit_stale_fallback_sets_cooldown_and_reduces_confidence(
+        self, mock_get
+    ):
+        from weather.exceptions import WeatherRateLimitError
+        from weather.services.open_meteo_service import (
+            _build_cache_key,
+            fetch_hourly_forecast,
+            fetch_hourly_forecasts_batch,
+        )
+
+        start_utc = datetime(2026, 12, 17, 12, 0, tzinfo=timezone.utc)
+        mock_get.return_value = _mock_open_meteo_response(
+            200, _sample_hourly_payload(start_utc=start_utc, hours=24)
+        )
+        fresh = fetch_hourly_forecast(32.78, -96.80)
+        self.assertFalse(fresh['weatherroute_meta']['is_stale_fallback'])
+
+        # Simulate fresh TTL expiration while bounded stale entry remains cached
+        cache.delete(_build_cache_key(32.78, -96.80))
+        mock_get.reset_mock()
+        mock_get.return_value = _mock_open_meteo_response(429, {'error': True, 'reason': 'limit'})
+
+        stale = fetch_hourly_forecast(32.78, -96.80)
+        self.assertEqual(mock_get.call_count, 1)
+        self.assertTrue(stale['weatherroute_meta']['is_stale_fallback'])
+        self.assertIn('Stale Fallback Cache', stale['weatherroute_meta']['data_source'])
+
+        # Confidence engine must flag stale fallback and score lower than fresh
+        arrival_dt = datetime(2026, 12, 17, 14, 0, tzinfo=timezone.utc)
+        fresh_weather = match_forecast_to_arrival(fresh, arrival_dt)
+        stale_weather = match_forecast_to_arrival(stale, arrival_dt)
+        self.assertTrue(stale_weather['is_stale_fallback'])
+
+        fresh_conf = assess_checkpoint_confidence(
+            {
+                'checkpoint_id': 'cp1',
+                'checkpoint_order': 1,
+                'latitude': 32.78,
+                'longitude': -96.80,
+                'estimated_arrival_time': arrival_dt.isoformat(),
+                'weather': fresh_weather,
+            },
+            reference_time=arrival_dt,
+        )
+        stale_conf = assess_checkpoint_confidence(
+            {
+                'checkpoint_id': 'cp1',
+                'checkpoint_order': 1,
+                'latitude': 32.78,
+                'longitude': -96.80,
+                'estimated_arrival_time': arrival_dt.isoformat(),
+                'weather': stale_weather,
+            },
+            reference_time=arrival_dt,
+        )
+        self.assertEqual(stale_conf['components']['freshness']['status'], 'STALE')
+        self.assertTrue(stale_conf['components']['freshness']['is_stale_fallback'])
+        self.assertLess(stale_conf['confidence_score'], fresh_conf['confidence_score'])
+
+        # During cooldown, uncached coordinate skips Open-Meteo completely and raises 429 cleanly
+        mock_get.reset_mock()
+        with self.assertRaises(WeatherRateLimitError):
+            fetch_hourly_forecasts_batch([(29.76, -95.36)])
+        mock_get.assert_not_called()
+
+    @patch('weather.services.open_meteo_service.requests.get')
+    def test_expired_stale_window_is_rejected_and_5xx_timeout_use_bounded_stale(self, mock_get):
+        from weather.exceptions import WeatherRateLimitError
+        from weather.services.open_meteo_service import (
+            _build_cache_key,
+            _build_stale_cache_key,
+            fetch_hourly_forecast,
+        )
+
+        # Store a stale entry older than 6h window (8h old)
+        old_ts = (datetime.now(timezone.utc) - timedelta(hours=8)).isoformat()
+        expired_payload = _sample_hourly_payload()
+        expired_payload['weatherroute_meta'] = {
+            'data_source': 'Open-Meteo Forecast API',
+            'fetched_at': old_ts,
+        }
+        cache.set(_build_stale_cache_key(32.78, -96.80), expired_payload, timeout=3600)
+        cache.delete(_build_cache_key(32.78, -96.80))
+
+        mock_get.return_value = _mock_open_meteo_response(429, {})
+        with self.assertRaises(WeatherRateLimitError):
+            fetch_hourly_forecast(32.78, -96.80)
+
+        # Now clear cooldown and verify valid recent stale cache recovers on timeout & 5xx
+        cache.clear()
+        recent_ts = (datetime.now(timezone.utc) - timedelta(minutes=45)).isoformat()
+        valid_payload = _sample_hourly_payload()
+        valid_payload['weatherroute_meta'] = {
+            'data_source': 'Open-Meteo Forecast API',
+            'fetched_at': recent_ts,
+        }
+        cache.set(_build_stale_cache_key(32.78, -96.80), valid_payload, timeout=3600)
+
+        mock_get.side_effect = requests.Timeout('Open-Meteo timed out')
+        timeout_stale = fetch_hourly_forecast(32.78, -96.80)
+        self.assertTrue(timeout_stale['weatherroute_meta']['is_stale_fallback'])
+
+        mock_get.side_effect = None
+        mock_get.return_value = _mock_open_meteo_response(503, {})
+        upstream_stale = fetch_hourly_forecast(32.78, -96.80)
+        self.assertTrue(upstream_stale['weatherroute_meta']['is_stale_fallback'])
+
+    @patch('weather.services.open_meteo_service.requests.get')
+    def test_route_forecast_endpoint_uses_single_batched_call(self, mock_get):
+        start_utc = datetime(2026, 12, 17, 12, 0, tzinfo=timezone.utc)
+        mock_get.side_effect = _batch_open_meteo_side_effect(
+            _sample_hourly_payload(start_utc=start_utc, hours=48)
+        )
+        checkpoints = [
+            {'checkpoint_id': 'cp1', 'checkpoint_order': 1, 'latitude': 32.78, 'longitude': -96.80},
+            {'checkpoint_id': 'cp2', 'checkpoint_order': 2, 'latitude': 31.20, 'longitude': -96.10},
+            {'checkpoint_id': 'cp3', 'checkpoint_order': 3, 'latitude': 29.76, 'longitude': -95.36},
+        ]
+        resp = self.client.post(
+            '/api/weather/route-forecast/',
+            {
+                'route_id': 'route_1',
+                'checkpoints': checkpoints,
+                'horizon_hours': 24,
+                'reference_datetime': '2026-12-17T12:00:00+00:00',
+            },
+            format='json',
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(mock_get.call_count, 1)

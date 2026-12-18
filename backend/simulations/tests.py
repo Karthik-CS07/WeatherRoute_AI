@@ -18,6 +18,17 @@ def _mock_om_response(status_code=200, json_data=None):
     return resp
 
 
+def _batch_om_side_effect(payload, status_code=200):
+    def _side_effect(url, params=None, timeout=None):
+        raw_lat = (params or {}).get('latitude')
+        if isinstance(raw_lat, str) and ',' in raw_lat:
+            count = len([x for x in raw_lat.split(',') if x.strip()])
+            return _mock_om_response(status_code, [deepcopy(payload) for _ in range(count)])
+        return _mock_om_response(status_code, payload)
+
+    return _side_effect
+
+
 def _hourly_forecast(start_utc, hours=24, wind_fn=None, gust_fn=None, rain_fn=None):
     times = [(start_utc + timedelta(hours=i)).strftime('%Y-%m-%dT%H:%M') for i in range(hours)]
     return {
@@ -179,7 +190,7 @@ class WhatIfSimulationEndpointTests(TestCase):
             wind_fn=lambda h: 12.0 if h < 2 else 35.0,
             gust_fn=lambda h: 18.0 if h < 2 else 55.0,
         )
-        mock_get.return_value = _mock_om_response(200, payload)
+        mock_get.side_effect = _batch_om_side_effect(payload)
 
         # Departure delay only
         delay_resp = self.client.post(
@@ -386,3 +397,20 @@ class WhatIfSimulationEndpointTests(TestCase):
             format='json',
         )
         self.assertEqual(bad_delay.status_code, status.HTTP_400_BAD_REQUEST)
+
+    @patch('weather.services.open_meteo_service.requests.get')
+    def test_simulation_delay_prefetches_across_all_routes_in_single_batch(self, mock_get):
+        start_utc = datetime(2026, 12, 17, 14, 0, tzinfo=timezone.utc)
+        mock_get.side_effect = _batch_om_side_effect(_hourly_forecast(start_utc=start_utc, hours=24))
+
+        resp = self.client.post(
+            self.url,
+            {
+                'routes': self.routes,
+                'baseline_assessments': self.baseline,
+                'departure_delay_hours': 2,
+            },
+            format='json',
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(mock_get.call_count, 1)

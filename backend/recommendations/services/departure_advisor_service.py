@@ -18,7 +18,12 @@ from risk_engine.services.load_adjustment import resolve_load_profile
 from risk_engine.services.risk_calculator import assess_checkpoint_risk
 from weather.exceptions import WeatherError
 from weather.services.confidence_service import assess_route_weather_confidence
-from weather.services.open_meteo_service import fetch_hourly_forecast, validate_lat_lon
+from weather.services.open_meteo_service import (
+    fetch_hourly_forecast,
+    fetch_hourly_forecasts_batch_with_errors,
+    quantize_coordinate,
+    validate_lat_lon,
+)
 from weather.services.weather_checkpoint_service import (
     calculate_checkpoint_arrival_time,
     generate_route_checkpoints,
@@ -154,6 +159,7 @@ def _evaluate_route_for_scenario(
     scenario_departure_dt,
     profile_info,
     rec_config,
+    prefetched_batch=None,
 ):
     route_id = route_data['route_id']
     route_name = route_data['route_name']
@@ -181,7 +187,13 @@ def _evaluate_route_for_scenario(
     for cp in checkpoints:
         arrival_dt = cp.pop('_arrival_dt')
         try:
-            forecast_payload = fetch_hourly_forecast(cp['latitude'], cp['longitude'])
+            if prefetched_batch is not None:
+                qkey = quantize_coordinate(cp['latitude'], cp['longitude'])
+                forecast_payload = prefetched_batch['forecasts'].get(qkey)
+                if forecast_payload is None:
+                    raise prefetched_batch['errors'].get(qkey) or WeatherError()
+            else:
+                forecast_payload = fetch_hourly_forecast(cp['latitude'], cp['longitude'])
             weather = match_forecast_to_arrival(forecast_payload, arrival_dt)
         except WeatherError as exc:
             upstream_errors.append(exc)
@@ -456,6 +468,14 @@ def evaluate_departure_scenarios(
     user_tz = departure_datetime.tzinfo or timezone.utc
     base_utc = departure_datetime.astimezone(timezone.utc)
 
+    prefetched_coords = []
+    for rt in normalized_routes:
+        route_duration = _extract_duration_seconds(rt, rt['route_id'])
+        route_cps = _resolve_route_checkpoints(rt, departure_datetime, route_duration)
+        for cp in route_cps:
+            prefetched_coords.append((cp['latitude'], cp['longitude']))
+    prefetched_batch = fetch_hourly_forecasts_batch_with_errors(prefetched_coords)
+
     scenarios = []
     for offset_hours in validated_offsets:
         # Always compute offset from original departure_datetime (never cumulative).
@@ -467,6 +487,7 @@ def evaluate_departure_scenarios(
                 scenario_departure_dt=scenario_departure_dt,
                 profile_info=profile_info,
                 rec_config=cfg,
+                prefetched_batch=prefetched_batch,
             )
             for rt in normalized_routes
         ]

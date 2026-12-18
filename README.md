@@ -524,9 +524,13 @@ python manage.py check --database default
 - **Static Files (`WhiteNoise`):**
   - Configured `STATIC_ROOT = BASE_DIR / 'staticfiles'`, `whitenoise==6.12.0` (`WhiteNoiseMiddleware` immediately after `SecurityMiddleware`), and `CompressedManifestStaticFilesStorage` when `DEBUG=False`.
 - **Render Build & Start Commands (Root Directory: `backend`, `PYTHON_VERSION=3.11.9`):**
-  - **Build Command:** `pip install -r requirements.txt && python manage.py collectstatic --noinput`
+  - **Build Command:** `pip install -r requirements.txt && python manage.py migrate --noinput && python manage.py collectstatic --noinput`
   - **Start Command:** `gunicorn config.wsgi:application`
-  - **Pre-Deploy / Migration Command:** `python manage.py migrate`
+  - **Pre-Deploy / Migration Command (if separate from Build Command):** `python manage.py migrate --noinput`
+- **Production Open-Meteo Rate-Limit Resilience:**
+  - **Coordinate Batching & Deduplication (`weather/services/open_meteo_service.py`):** Checkpoints across routes, forecast windows, smart departure advisor scenarios, and simulations are deduplicated (`~110m` spatial key) and fetched through Open-Meteo's multi-coordinate endpoint in bounded chunks (`OPEN_METEO_BATCH_SIZE=25`). Failed batches never silently degrade into 1-by-1 request bursts.
+  - **Shared PostgreSQL Weather Cache (`weather/cache_backend.py`):** When PostgreSQL (`DATABASE_URL` / `postgresql`) is configured, Django uses `SafeDatabaseCache` on table `weather_cache_entries` (created idempotently by migration `weather/migrations/0001_weather_cache_table.py`) so cached weather (`OPEN_METEO_CACHE_TTL_SECONDS=1800`) is shared across Gunicorn workers and survives Render restarts/sleep. Local SQLite development retains `LocMemCache`.
+  - **Cooldown & Explicit Stale Fallback:** Upstream `429` triggers a short shared cooldown (`OPEN_METEO_RATE_LIMIT_COOLDOWN_SECONDS=60`). During `429`, `5xx`, or timeout, bounded previously cached entries within `OPEN_METEO_STALE_TTL_SECONDS=21600` (6h) are served with explicit metadata (`is_stale_fallback: true`, `data_source: "Open-Meteo Forecast API (Stale Fallback Cache)"`) and an age/fallback reduction in `confidence_service.py`; uncached entries fail honestly without inventing weather values.
 
 ---
 

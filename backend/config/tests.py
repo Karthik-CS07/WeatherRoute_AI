@@ -17,6 +17,11 @@ from config.db_config import (
 )
 from config.exceptions import custom_exception_handler
 from config.settings import build_security_and_api_config
+from weather.cache_backend import (
+    WEATHER_CACHE_TABLE,
+    SafeDatabaseCache,
+    build_cache_config,
+)
 
 
 class HealthCheckEndpointTests(TestCase):
@@ -244,3 +249,48 @@ class RenderProductionSettingsTests(TestCase):
         wn_idx = settings.MIDDLEWARE.index('whitenoise.middleware.WhiteNoiseMiddleware')
         self.assertEqual(wn_idx, sec_idx + 1)
         self.assertTrue(str(settings.STATIC_ROOT).endswith('staticfiles'))
+
+
+class CacheConfigAndSafetyTests(TestCase):
+    """Phase 16 tests for shared PostgreSQL weather cache selection and DB fault resilience."""
+
+    def test_cache_backend_switches_between_postgresql_and_sqlite(self):
+        pg_cache = build_cache_config(
+            {'default': {'ENGINE': 'django.db.backends.postgresql'}},
+            default_timeout=1800,
+        )
+        self.assertEqual(pg_cache['default']['BACKEND'], 'weather.cache_backend.SafeDatabaseCache')
+        self.assertEqual(pg_cache['default']['LOCATION'], WEATHER_CACHE_TABLE)
+        self.assertEqual(pg_cache['default']['TIMEOUT'], 1800)
+
+        sqlite_cache = build_cache_config(
+            {'default': {'ENGINE': 'django.db.backends.sqlite3'}},
+            default_timeout=1800,
+        )
+        self.assertEqual(
+            sqlite_cache['default']['BACKEND'],
+            'django.core.cache.backends.locmem.LocMemCache',
+        )
+
+    def test_safe_database_cache_degrades_gracefully_on_db_errors(self):
+        safe_cache = SafeDatabaseCache(WEATHER_CACHE_TABLE, {'TIMEOUT': 1800})
+        with patch(
+            'django.core.cache.backends.db.DatabaseCache.get',
+            side_effect=OperationalError('db unavailable'),
+        ):
+            self.assertIsNone(safe_cache.get('k1'))
+        with patch(
+            'django.core.cache.backends.db.DatabaseCache.set',
+            side_effect=OperationalError('db unavailable'),
+        ):
+            safe_cache.set('k1', {'v': 1})
+        with patch(
+            'django.core.cache.backends.db.DatabaseCache.get_many',
+            side_effect=OperationalError('db unavailable'),
+        ):
+            self.assertEqual(safe_cache.get_many(['k1', 'k2']), {})
+        with patch(
+            'django.core.cache.backends.db.DatabaseCache.set_many',
+            side_effect=OperationalError('db unavailable'),
+        ):
+            self.assertEqual(safe_cache.set_many({'k1': 1}), ['k1'])
